@@ -3389,6 +3389,290 @@ describe('SwaggerExplorer', () => {
         allLinks
       );
     });
+
+    it('should link to the first operation ID when a route has multiple paths', () => {
+      class Owner {
+        @ApiProperty()
+        id: string;
+
+        @ApiProperty({ link: () => Owner })
+        partnerId: string;
+      }
+
+      @Controller('owners')
+      class OwnerController {
+        @ApiDefaultGetter(Owner, 'id')
+        @Get([':id', 'by-id/:id'])
+        @ApiOkResponse({ type: Owner })
+        getOwner(@Param('id') _id: string) {}
+
+        @Get([':id/pets', 'by-id/:id/pets'])
+        @ApiLink({ from: Owner, routeParam: 'id' })
+        getPets(@Param('id') _id: string) {}
+      }
+
+      const routes = new SwaggerExplorer(schemaObjectFactory).exploreController(
+        {
+          instance: new OwnerController(),
+          metatype: OwnerController
+        } as InstanceWrapper<OwnerController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      expect(routes.map((route) => route.root.operationId)).toEqual([
+        'OwnerController_getOwner[0]',
+        'OwnerController_getOwner[1]',
+        'OwnerController_getPets[0]',
+        'OwnerController_getPets[1]'
+      ]);
+      expect((routes[0].responses['200'] as ResponseObject).links).toEqual({
+        OwnerController_getOwner_from_partnerId: {
+          operationId: 'OwnerController_getOwner[0]',
+          parameters: {
+            id: '$response.body#/partnerId'
+          }
+        },
+        OwnerController_getPets_from_id: {
+          operationId: 'OwnerController_getPets[0]',
+          parameters: {
+            id: '$response.body#/id'
+          }
+        }
+      });
+
+      const customRoutes = new SwaggerExplorer(
+        schemaObjectFactory
+      ).exploreController(
+        {
+          instance: new OwnerController(),
+          metatype: OwnerController
+        } as InstanceWrapper<OwnerController>,
+        new ApplicationConfig(),
+        {
+          modulePath: 'path',
+          operationIdFactory: controllerKeyMethodKeyOperationIdFactory
+        }
+      );
+
+      expect(
+        Object.values(
+          (customRoutes[0].responses['200'] as ResponseObject).links
+        ).map((link) => link.operationId)
+      ).toEqual(['OwnerController.getOwner[0]', 'OwnerController.getPets[0]']);
+    });
+
+    it('should link to the GET operation ID when a route uses @All', () => {
+      class Owner {
+        @ApiProperty()
+        id: string;
+
+        @ApiProperty({ link: () => Owner })
+        partnerId: string;
+      }
+
+      @Controller('owners')
+      class OwnerController {
+        @ApiDefaultGetter(Owner, 'id')
+        @All(':id')
+        @ApiOkResponse({ type: Owner })
+        getOwner(@Param('id') _id: string) {}
+
+        @All(':id/pets')
+        @ApiLink({ from: Owner, routeParam: 'id' })
+        getPets(@Param('id') _id: string) {}
+      }
+
+      const explore = (config: ApplicationConfig) =>
+        new SwaggerExplorer(schemaObjectFactory).exploreController(
+          {
+            instance: new OwnerController(),
+            metatype: OwnerController
+          } as InstanceWrapper<OwnerController>,
+          config,
+          { modulePath: 'path' }
+        );
+
+      const unversionedRoutes = explore(new ApplicationConfig());
+      expect(unversionedRoutes[0].root.operationId).toEqual(
+        'OwnerController_getOwner_get'
+      );
+      expect(
+        Object.values(
+          (unversionedRoutes[0].responses['200'] as ResponseObject).links
+        ).map((link) => link.operationId)
+      ).toEqual([
+        'OwnerController_getOwner_get',
+        'OwnerController_getPets_get'
+      ]);
+
+      class VersionedOwner {
+        @ApiProperty()
+        id: string;
+
+        @ApiProperty({ link: () => VersionedOwner })
+        partnerId: string;
+      }
+
+      @Controller({ path: 'versioned-owners', version: ['1', '2'] })
+      class VersionedAllController {
+        @ApiDefaultGetter(VersionedOwner, 'id')
+        @All([':id', 'by-id/:id'])
+        @ApiOkResponse({ type: VersionedOwner })
+        getOwner(@Param('id') _id: string) {}
+      }
+
+      const uriConfig = new ApplicationConfig();
+      uriConfig.enableVersioning({ type: VersioningType.URI });
+      const versionedRoutes = new SwaggerExplorer(
+        schemaObjectFactory
+      ).exploreController(
+        {
+          instance: new VersionedAllController(),
+          metatype: VersionedAllController
+        } as InstanceWrapper<VersionedAllController>,
+        uriConfig,
+        { modulePath: 'path' }
+      );
+      expect(versionedRoutes[0].root.operationId).toEqual(
+        'VersionedAllController_getOwner[0]_v1_get'
+      );
+      expect(
+        Object.values(
+          (versionedRoutes[0].responses['200'] as ResponseObject).links
+        ).map((link) => link.operationId)
+      ).toEqual(['VersionedAllController_getOwner[0]_v1_get']);
+
+      class CustomOpOwner {
+        @ApiProperty()
+        id: string;
+
+        @ApiProperty({ link: () => CustomOpOwner })
+        partnerId: string;
+      }
+
+      @Controller('custom-all-owners')
+      class CustomOpAllController {
+        @ApiDefaultGetter(CustomOpOwner, 'id')
+        @ApiOperation({ operationId: 'getAllOwner' })
+        @All(':id')
+        @ApiOkResponse({ type: CustomOpOwner })
+        getOwner(@Param('id') _id: string) {}
+      }
+
+      const customAllRoutes = new SwaggerExplorer(
+        schemaObjectFactory
+      ).exploreController(
+        {
+          instance: new CustomOpAllController(),
+          metatype: CustomOpAllController
+        } as InstanceWrapper<CustomOpAllController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+      expect(
+        Object.values(
+          (customAllRoutes[0].responses['200'] as ResponseObject).links
+        ).map((link) => link.operationId)
+      ).toEqual(['getAllOwner']);
+    });
+
+    it('should link to the first operation ID when a route mixes VERSION_NEUTRAL and numbered URI versions', () => {
+      class Owner {
+        @ApiProperty()
+        id: string;
+
+        @ApiProperty({ link: () => Owner })
+        partnerId: string;
+      }
+
+      @Controller({ path: 'owners', version: [VERSION_NEUTRAL, '1'] })
+      class NeutralFirstController {
+        @ApiDefaultGetter(Owner, 'id')
+        @Get(':id')
+        @ApiOkResponse({ type: Owner })
+        getOwner(@Param('id') _id: string) {}
+
+        @Version(['1', VERSION_NEUTRAL])
+        @Get(':id/pets')
+        @ApiLink({ from: Owner, routeParam: 'id' })
+        getPets(@Param('id') _id: string) {}
+      }
+
+      const uriConfig = new ApplicationConfig();
+      uriConfig.enableVersioning({ type: VersioningType.URI });
+      const routes = new SwaggerExplorer(schemaObjectFactory).exploreController(
+        {
+          instance: new NeutralFirstController(),
+          metatype: NeutralFirstController
+        } as InstanceWrapper<NeutralFirstController>,
+        uriConfig,
+        { modulePath: 'path' }
+      );
+
+      expect(routes.map((route) => route.root.operationId)).toEqual([
+        'NeutralFirstController_getOwner[0]',
+        'NeutralFirstController_getOwner[1]_v1',
+        'NeutralFirstController_getPets[0]_v1',
+        'NeutralFirstController_getPets[1]'
+      ]);
+      expect(
+        Object.values((routes[0].responses['200'] as ResponseObject).links).map(
+          (link) => link.operationId
+        )
+      ).toEqual([
+        'NeutralFirstController_getOwner[0]',
+        'NeutralFirstController_getPets[0]_v1'
+      ]);
+    });
+
+    it('should resolve links declared on an inherited base controller method', () => {
+      class Owner {
+        @ApiProperty()
+        id: string;
+
+        @ApiProperty({ link: () => Owner })
+        partnerId: string;
+      }
+
+      class BaseOwnerController {
+        @ApiDefaultGetter(Owner, 'id')
+        @Get(':id')
+        @ApiOkResponse({ type: Owner })
+        getOwner(@Param('id') _id: string) {}
+
+        @Get(':id/pets')
+        @ApiLink({ from: Owner, routeParam: 'id' })
+        getPets(@Param('id') _id: string) {}
+      }
+
+      @Controller('owners')
+      class OwnersController extends BaseOwnerController {}
+
+      const routes = new SwaggerExplorer(schemaObjectFactory).exploreController(
+        {
+          instance: new OwnersController(),
+          metatype: OwnersController
+        } as InstanceWrapper<OwnersController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      expect((routes[0].responses['200'] as ResponseObject).links).toEqual({
+        OwnersController_getOwner_from_partnerId: {
+          operationId: 'OwnersController_getOwner',
+          parameters: {
+            id: '$response.body#/partnerId'
+          }
+        },
+        OwnersController_getPets_from_id: {
+          operationId: 'OwnersController_getPets',
+          parameters: {
+            id: '$response.body#/id'
+          }
+        }
+      });
+    });
   });
 
   describe('when params are defined', () => {

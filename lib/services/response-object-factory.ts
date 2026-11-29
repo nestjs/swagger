@@ -40,6 +40,15 @@ export type FactoriesNeededByResponseFactory = {
     controller: Function,
     method: Function
   ) => string | undefined;
+  resolveLinkedOperation?: (
+    controllerPrototype: { constructor: Function },
+    method: Function
+  ) =>
+    | {
+        controllerKey: string;
+        operationId?: string;
+      }
+    | undefined;
 };
 
 export class ResponseObjectFactory {
@@ -132,11 +141,13 @@ export class ResponseObjectFactory {
         if (!factories) {
           return;
         }
-        const linkName = factories.linkName(
-          controllerPrototype.constructor.name,
-          method.name,
-          field
+        const resolved = factories.resolveLinkedOperation?.(
+          controllerPrototype,
+          method
         );
+        const controllerKey =
+          resolved?.controllerKey ?? controllerPrototype.constructor.name;
+        const linkName = factories.linkName(controllerKey, method.name, field);
 
         // The linked operation keeps the ID given with `@ApiOperation`, if any
         const { operationId } =
@@ -145,8 +156,9 @@ export class ResponseObjectFactory {
         links[linkName] = {
           operationId:
             operationId ??
+            resolved?.operationId ??
             factories.operationId(
-              controllerPrototype.constructor.name,
+              controllerKey,
               method.name,
               factories.operationVersion?.(
                 controllerPrototype.constructor,

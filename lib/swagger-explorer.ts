@@ -74,6 +74,13 @@ import { isBodyParameter } from './utils/is-body-parameter.util.js';
 import { isSameParameter } from './utils/is-same-parameter.util.js';
 import { mergeAndUniq } from './utils/merge-and-uniq.util.js';
 
+export interface ScannedControllerContext {
+  wrapper: InstanceWrapper<Controller>;
+  modulePath?: string;
+  globalPrefix?: string;
+  onlyIncludeDecoratedEndpoints?: boolean;
+}
+
 export class SwaggerExplorer {
   private readonly mimetypeContentWrapper = new MimetypeContentWrapper();
   private readonly metadataScanner = new MetadataScanner();
@@ -92,6 +99,10 @@ export class SwaggerExplorer {
         ? `${controllerKey}_${methodKey}`
         : methodKey;
   private routePathFactory?: RoutePathFactory;
+  private scannedControllers?: ScannedControllerContext[];
+  private methodControllersMap?: Map<Function, ScannedControllerContext[]>;
+  private currentController?: ScannedControllerContext;
+  private applicationConfig?: ApplicationConfig;
   private linkNameFactory = (
     controllerKey: string,
     methodKey: string,
@@ -113,6 +124,27 @@ export class SwaggerExplorer {
     );
   }
 
+  /**
+   * Registers the controllers included in an application scan so response
+   * links can resolve inherited handlers to their concrete controller.
+   */
+  public setScannedControllers(
+    controllers: ScannedControllerContext[],
+    applicationConfig: ApplicationConfig
+  ) {
+    const seen = new Set<InstanceWrapper<Controller>>();
+    this.scannedControllers = controllers.filter((context) => {
+      if (seen.has(context.wrapper)) {
+        return false;
+      }
+      seen.add(context.wrapper);
+      return true;
+    });
+    this.methodControllersMap = undefined;
+    this.applicationConfig = applicationConfig;
+    this.routePathFactory = new RoutePathFactory(applicationConfig);
+  }
+
   public exploreController(
     wrapper: InstanceWrapper<Controller>,
     applicationConfig: ApplicationConfig,
@@ -131,6 +163,7 @@ export class SwaggerExplorer {
   ) {
     const { operationIdFactory, linkNameFactory } = options;
 
+    this.applicationConfig = applicationConfig;
     this.routePathFactory = new RoutePathFactory(applicationConfig);
     if (operationIdFactory) {
       this.operationIdFactory = operationIdFactory;
@@ -169,25 +202,33 @@ export class SwaggerExplorer {
           this.options.globalResponses ?? {},
           {
             operationId: this.operationIdFactory,
-            operationVersion: (controller: Function, method: Function) =>
-              this.getLinkedOperationVersion(
-                controller,
-                method,
-                applicationConfig.getVersioning()
-              ),
+            resolveLinkedOperation: (
+              controllerPrototype: { constructor: Function },
+              method: Function
+            ) => this.resolveLinkedOperation(controllerPrototype, method),
             linkName: this.linkNameFactory
           }
         )
       ]
     };
-    return this.generateDenormalizedDocument(
-      metatype as Type<unknown>,
-      prototype,
-      instance,
-      documentResolvers,
-      applicationConfig,
-      options
-    );
+    this.currentController = {
+      wrapper,
+      modulePath: options.modulePath,
+      globalPrefix: options.globalPrefix,
+      onlyIncludeDecoratedEndpoints: options.onlyIncludeDecoratedEndpoints
+    };
+    try {
+      return this.generateDenormalizedDocument(
+        metatype as Type<unknown>,
+        prototype,
+        instance,
+        documentResolvers,
+        applicationConfig,
+        options
+      );
+    } finally {
+      this.currentController = undefined;
+    }
   }
 
   public getSchemas(): Record<string, SchemaObject> {
@@ -390,14 +431,16 @@ export class SwaggerExplorer {
     modulePath: string | undefined,
     applicationConfig: ApplicationConfig
   ) {
-    const methodPath = Reflect.getMetadata(PATH_METADATA, method);
-    if (isUndefined(methodPath)) {
+    const operationContexts = this.buildOperationContexts(
+      metatype,
+      method,
+      globalPrefix,
+      modulePath,
+      applicationConfig
+    );
+    if (!operationContexts) {
       return undefined;
     }
-    const requestMethod = Reflect.getMetadata(
-      METHOD_METADATA,
-      method
-    ) as RequestMethod;
     const webhookMetadata = Reflect.getMetadata(
       DECORATORS.API_WEBHOOK,
       method
@@ -413,7 +456,70 @@ export class SwaggerExplorer {
             webhookName: method.name,
             qualifiedWebhookName: `${instance.constructor?.name || ''}_${method.name}`
           };
+    const apiExtension = {
+      ...getClassExtensions(metatype),
+      ...Reflect.getMetadata(DECORATORS.API_EXTENSION, method)
+    };
 
+    return flatten(
+      operationContexts.map((ctx) => {
+        if (ctx.requestMethod === RequestMethod.ALL) {
+          // Workaround for the invalid "ALL" Method
+          const validMethods = [
+            'get',
+            'post',
+            'put',
+            'delete',
+            'patch',
+            'options',
+            'head',
+            'search',
+            'query'
+          ];
+
+          return validMethods.map((requestMethod) => ({
+            method: requestMethod,
+            path: ctx.fullPath === '' ? '/' : ctx.fullPath,
+            ...webhook,
+            operationId: `${this.getOperationId(
+              instance,
+              ctx.methodKey,
+              ctx.allMethodsVersion
+            )}_${requestMethod.toLowerCase()}`,
+            ...apiExtension
+          }));
+        }
+
+        return {
+          method: RequestMethod[ctx.requestMethod].toLowerCase(),
+          path: ctx.fullPath === '' ? '/' : ctx.fullPath,
+          ...webhook,
+          operationId: this.getOperationId(
+            instance,
+            ctx.methodKey,
+            ctx.operationVersion
+          ),
+          ...apiExtension
+        };
+      })
+    );
+  }
+
+  private buildOperationContexts(
+    metatype: Type<unknown>,
+    method: Function,
+    globalPrefix: string | undefined,
+    modulePath: string | undefined,
+    applicationConfig: ApplicationConfig
+  ) {
+    const methodPath = Reflect.getMetadata(PATH_METADATA, method);
+    if (isUndefined(methodPath)) {
+      return undefined;
+    }
+    const requestMethod = Reflect.getMetadata(
+      METHOD_METADATA,
+      method
+    ) as RequestMethod;
     const methodVersion: VersionValue | undefined = Reflect.getMetadata(
       VERSION_METADATA,
       method
@@ -438,77 +544,35 @@ export class SwaggerExplorer {
         globalPrefix,
         controllerVersion,
         ctrlPath: this.reflectControllerPath(metatype),
-        versioningOptions: applicationConfig.getVersioning()
+        versioningOptions
       },
       requestMethod
     );
-
-    return flatten(
-      allRoutePaths.map((routePath, index) => {
-        const fullPath = this.validateRoutePath(routePath);
-        const apiExtension = {
-          ...getClassExtensions(metatype),
-          ...Reflect.getMetadata(DECORATORS.API_EXTENSION, method)
-        };
-        const pathVersion = versions.find(
-          (v) => fullPath.includes(`/${v}/`) || fullPath.endsWith(`/${v}`)
-        );
-        const isAlias =
-          allRoutePaths.length > 1 && allRoutePaths.length !== versions.length;
-        const methodKey = isAlias ? `${method.name}[${index}]` : method.name;
-
-        const nonPathVersion = this.getNonPathVersion(
-          methodVersion,
-          metatype,
-          versioningOptions
-        );
-        const operationVersion = pathVersion ?? nonPathVersion;
-
-        if (requestMethod === RequestMethod.ALL) {
-          // Workaround for the invalid "ALL" Method
-          const validMethods = [
-            'get',
-            'post',
-            'put',
-            'delete',
-            'patch',
-            'options',
-            'head',
-            'search',
-            'query'
-          ];
-
-          // Only routes with several paths get the path version, so that
-          // operation ids that are already unique stay unchanged.
-          const allMethodsVersion =
-            allRoutePaths.length > 1 ? pathVersion : undefined;
-
-          return validMethods.map((requestMethod) => ({
-            method: requestMethod,
-            path: fullPath === '' ? '/' : fullPath,
-            ...webhook,
-            operationId: `${this.getOperationId(
-              instance,
-              methodKey,
-              allMethodsVersion
-            )}_${requestMethod.toLowerCase()}`,
-            ...apiExtension
-          }));
-        }
-
-        return {
-          method: RequestMethod[requestMethod].toLowerCase(),
-          path: fullPath === '' ? '/' : fullPath,
-          ...webhook,
-          operationId: this.getOperationId(
-            instance,
-            methodKey,
-            operationVersion
-          ),
-          ...apiExtension
-        };
-      })
+    const nonPathVersion = this.getNonPathVersion(
+      methodVersion,
+      metatype,
+      versioningOptions
     );
+    const isAlias =
+      allRoutePaths.length > 1 && allRoutePaths.length !== versions.length;
+
+    return allRoutePaths.map((routePath, index) => {
+      const fullPath = this.validateRoutePath(routePath);
+      const pathVersion = versions.find(
+        (v) => fullPath.includes(`/${v}/`) || fullPath.endsWith(`/${v}`)
+      );
+      const methodKey = isAlias ? `${method.name}[${index}]` : method.name;
+
+      return {
+        fullPath,
+        requestMethod,
+        methodKey,
+        operationVersion: pathVersion ?? nonPathVersion,
+        // Only routes with several paths get the path version, so that
+        // operation ids that are already unique stay unchanged.
+        allMethodsVersion: allRoutePaths.length > 1 ? pathVersion : undefined
+      };
+    });
   }
 
   private getOperationId(
@@ -523,29 +587,126 @@ export class SwaggerExplorer {
     );
   }
 
-  /**
-   * The version in the operation ID of a linked route, which is the one of
-   * its first path when the route is published under several URI versions.
-   */
-  private getLinkedOperationVersion(
-    metatype: Function,
-    method: Function,
-    versioningOptions: VersioningOptions | undefined
-  ): string | undefined {
-    const methodVersion: VersionValue | undefined = Reflect.getMetadata(
-      VERSION_METADATA,
-      method
-    );
-    if (versioningOptions?.type === VersioningType.URI) {
-      return this.getRoutePathVersions(
-        methodVersion ?? this.getVersionMetadata(metatype, versioningOptions),
-        versioningOptions
-      )[0];
+  private resolveLinkedOperation(
+    controllerPrototype: { constructor: Function },
+    method: Function
+  ): { controllerKey: string; operationId?: string } {
+    const matches = this.getControllerContextsForMethod(method);
+    const target = matches.length === 1 ? matches[0] : undefined;
+    const metatype = (target?.wrapper.metatype ??
+      controllerPrototype.constructor) as Type<unknown>;
+    const controllerKey =
+      target?.wrapper.instance?.constructor?.name || metatype.name || '';
+    const context = target ?? this.currentController;
+    const operationId = this.applicationConfig
+      ? this.getLinkedOperationId(
+          controllerKey,
+          metatype,
+          method,
+          context?.globalPrefix,
+          context?.modulePath,
+          this.applicationConfig
+        )
+      : undefined;
+    return { controllerKey, operationId };
+  }
+
+  private getControllerContextsForMethod(
+    method: Function
+  ): ScannedControllerContext[] {
+    if (!this.scannedControllers) {
+      if (!this.currentController) {
+        return [];
+      }
+      return this.getIncludedMethodsForController(
+        this.currentController
+      ).includes(method)
+        ? [this.currentController]
+        : [];
     }
-    return this.getNonPathVersion(
-      methodVersion,
-      metatype as Type<unknown>,
-      versioningOptions
+
+    if (!this.methodControllersMap) {
+      this.methodControllersMap = new Map();
+      for (const context of this.scannedControllers) {
+        for (const includedMethod of this.getIncludedMethodsForController(
+          context
+        )) {
+          const existing = this.methodControllersMap.get(includedMethod);
+          if (existing) {
+            existing.push(context);
+          } else {
+            this.methodControllersMap.set(includedMethod, [context]);
+          }
+        }
+      }
+    }
+
+    return this.methodControllersMap.get(method) ?? [];
+  }
+
+  private getIncludedMethodsForController(
+    context: ScannedControllerContext
+  ): Function[] {
+    const { instance, metatype } = context.wrapper;
+    if (
+      !instance ||
+      !metatype ||
+      exploreApiExcludeControllerMetadata(metatype as Type<unknown>)
+    ) {
+      return [];
+    }
+    const prototype = Object.getPrototypeOf(instance);
+    if (!prototype) {
+      return [];
+    }
+    return [
+      ...new Set(
+        this.metadataScanner
+          .getAllMethodNames(prototype)
+          .map((name) => prototype[name] as Function)
+          .filter((method) =>
+            this.isEndpointIncluded(instance, prototype, method, {
+              onlyIncludeDecoratedEndpoints:
+                context.onlyIncludeDecoratedEndpoints
+            })
+          )
+      )
+    ];
+  }
+
+  /**
+   * Builds the operation ID of the first operation generated for a linked
+   * route, matching multi-path aliases, `@All` GET operations, and versions.
+   */
+  private getLinkedOperationId(
+    controllerKey: string,
+    metatype: Type<unknown>,
+    method: Function,
+    globalPrefix: string | undefined,
+    modulePath: string | undefined,
+    applicationConfig: ApplicationConfig
+  ): string | undefined {
+    const firstContext = this.buildOperationContexts(
+      metatype,
+      method,
+      globalPrefix,
+      modulePath,
+      applicationConfig
+    )?.[0];
+    if (!firstContext) {
+      return undefined;
+    }
+    if (firstContext.requestMethod === RequestMethod.ALL) {
+      return `${this.operationIdFactory(
+        controllerKey,
+        firstContext.methodKey,
+        firstContext.allMethodsVersion
+      )}_get`;
+    }
+    return this.operationIdFactory(
+      controllerKey,
+      firstContext.methodKey,
+      firstContext.operationVersion
     );
   }
 

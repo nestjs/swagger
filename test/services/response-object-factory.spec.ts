@@ -1,4 +1,9 @@
-import { ApiResponse } from '../../lib/decorators';
+import {
+  ApiDefaultGetter,
+  ApiOperation,
+  ApiProperty,
+  ApiResponse
+} from '../../lib/decorators';
 import {
   ReferenceObject,
   SchemaObject
@@ -57,7 +62,12 @@ describe('ResponseObjectFactory', () => {
 
     it('should preserve `example` when type is a built-in scalar with isArray', () => {
       const result = factory.create(
-        { type: Number, isArray: true, description: 'OK', example: [1, 2, 3] } as any,
+        {
+          type: Number,
+          isArray: true,
+          description: 'OK',
+          example: [1, 2, 3]
+        } as any,
         produces,
         {},
         factories
@@ -97,7 +107,12 @@ describe('ResponseObjectFactory', () => {
 
     it('should mark a nullable built-in scalar array with the keyword', () => {
       const result = factory.create(
-        { type: Number, isArray: true, description: 'OK', nullable: true } as any,
+        {
+          type: Number,
+          isArray: true,
+          description: 'OK',
+          nullable: true
+        } as any,
         produces,
         {},
         factories
@@ -397,8 +412,82 @@ describe('ResponseObjectFactory', () => {
         allOf: [{ $ref: '#/components/schemas/Status' }]
       });
     });
-  });
 
+    it('should use resolveLinkedOperation when provided while letting @ApiOperation override operationId', () => {
+      class TargetEntity {
+        @ApiProperty()
+        id: string;
+      }
+
+      class SourceDto {
+        @ApiProperty({ link: () => TargetEntity })
+        targetId: string;
+      }
+
+      class BaseController {
+        @ApiDefaultGetter(TargetEntity, 'id')
+        getTarget() {}
+      }
+      expect(BaseController.prototype.getTarget).toBeDefined();
+
+      const resolvedResult = factory.create(
+        { type: SourceDto, description: 'OK' },
+        produces,
+        {},
+        {
+          linkName: (controllerKey, methodKey, fieldKey) =>
+            `${controllerKey}_${methodKey}_from_${fieldKey}`,
+          operationId: (controllerKey, methodKey) =>
+            `${controllerKey}_${methodKey}`,
+          resolveLinkedOperation: (controllerPrototype, method) => ({
+            controllerKey: 'ConcreteController',
+            operationId: `${controllerPrototype.constructor.name}_${method.name}[0]`
+          })
+        }
+      ) as any;
+
+      expect(resolvedResult.links).toEqual({
+        ConcreteController_getTarget_from_targetId: {
+          operationId: 'BaseController_getTarget[0]',
+          parameters: {
+            id: '$response.body#/targetId'
+          }
+        }
+      });
+
+      class ExplicitOpController {
+        @ApiDefaultGetter(TargetEntity, 'id')
+        @ApiOperation({ operationId: 'explicitOpId' })
+        getTarget() {}
+      }
+      expect(ExplicitOpController.prototype.getTarget).toBeDefined();
+
+      const explicitResult = factory.create(
+        { type: SourceDto, description: 'OK' },
+        produces,
+        {},
+        {
+          linkName: (controllerKey, methodKey, fieldKey) =>
+            `${controllerKey}_${methodKey}_from_${fieldKey}`,
+          operationId: (controllerKey, methodKey) =>
+            `${controllerKey}_${methodKey}`,
+          resolveLinkedOperation: () => ({
+            controllerKey: 'ConcreteController',
+            operationId: 'ConcreteController_getTarget[0]'
+          })
+        }
+      ) as any;
+
+      expect(explicitResult.links).toEqual({
+        ConcreteController_getTarget_from_targetId: {
+          operationId: 'explicitOpId',
+          parameters: {
+            id: '$response.body#/targetId'
+          }
+        }
+      });
+    });
+  });
 });
 
 const testStandardSchemaConverter = (schema: unknown, { schemaType }: any) => {
@@ -409,7 +498,10 @@ const testStandardSchemaConverter = (schema: unknown, { schemaType }: any) => {
     });
     return {
       schema: converted.schema as SchemaObject | ReferenceObject,
-      components: converted.components as unknown as Record<string, SchemaObject>
+      components: converted.components as unknown as Record<
+        string,
+        SchemaObject
+      >
     };
   }
 

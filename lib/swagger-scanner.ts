@@ -90,9 +90,13 @@ export class SwaggerScanner {
       ? stripLastSlash(getGlobalPrefix(app))
       : '';
 
-    const denormalizedPaths = modules.map((module) => {
+    const controllerBatches: Array<{
+      controllers: Map<InjectionToken, InstanceWrapper>;
+      modulePath: string | undefined;
+    }> = [];
+
+    for (const module of modules) {
       const { controllers, metatype, imports } = module;
-      let result: ModuleRoute[] = [];
 
       if (deepScanRoutes) {
         // Only load submodules routes if explicitly enabled
@@ -106,21 +110,32 @@ export class SwaggerScanner {
               explicitGlobalTokens.has(importedModule.token)
           )
           .forEach(({ metatype, controllers }) => {
-            const modulePath = this.getModulePathMetadata(container, metatype);
-            result = result.concat(
-              this.scanModuleControllers(controllers, internalConfigRef, {
-                modulePath,
-                globalPrefix,
-                operationIdFactory,
-                linkNameFactory,
-                autoTagControllers,
-                onlyIncludeDecoratedEndpoints
-              })
-            );
+            controllerBatches.push({
+              controllers,
+              modulePath: this.getModulePathMetadata(container, metatype)
+            });
           });
       }
-      const modulePath = this.getModulePathMetadata(container, metatype);
-      return result.concat(
+      controllerBatches.push({
+        controllers,
+        modulePath: this.getModulePathMetadata(container, metatype)
+      });
+    }
+
+    this.explorer.setScannedControllers(
+      controllerBatches.flatMap(({ controllers, modulePath }) =>
+        [...controllers.values()].map((wrapper) => ({
+          wrapper,
+          modulePath,
+          globalPrefix,
+          onlyIncludeDecoratedEndpoints
+        }))
+      ),
+      internalConfigRef
+    );
+
+    const denormalizedPaths = controllerBatches.map(
+      ({ controllers, modulePath }) =>
         this.scanModuleControllers(controllers, internalConfigRef, {
           modulePath,
           globalPrefix,
@@ -129,8 +144,7 @@ export class SwaggerScanner {
           autoTagControllers,
           onlyIncludeDecoratedEndpoints
         })
-      );
-    });
+    );
 
     const routes = flatten(denormalizedPaths);
     const exploredSchemas = this.explorer.getSchemas();
