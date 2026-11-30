@@ -84,6 +84,17 @@ describe('CLI plugin with a type imported from a workspace package', () => {
     expect(output).toContain(`enum: require("${packageSpecifier}").ItemStatus`);
   });
 
+  it('should import a response type wrapped in a Promise or an Observable through the package', () => {
+    const output = transpileFixture({}, 'accounts.controller.ts');
+
+    expect(output).toContain(
+      `import * as openapi_import_1 from "${packageSpecifier}"`
+    );
+    expect(output).toContain('type: [openapi_import_1.Account]');
+    expect(output).toContain('type: openapi_import_1.Account');
+    expect(output).not.toContain('shared/build/messages');
+  });
+
   describe('when the package exports the type under another name', () => {
     // entry.d.ts exports the class declared as `Profile` in profile.dto.d.ts
     // as `PublicProfile`, another class as `Profile`, the class declared as
