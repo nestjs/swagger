@@ -538,10 +538,11 @@ export class SwaggerModule {
     options?: SwaggerCustomOptions
   ) {
     const globalPrefix = stripLastSlash(getGlobalPrefix(app));
+    const swaggerPath = stripLastSlash(path);
     const finalPath = validatePath(
       options?.useGlobalPrefix && validateGlobalPrefix(globalPrefix)
-        ? `${globalPrefix}${validatePath(path)}`
-        : path
+        ? `${globalPrefix}${validatePath(swaggerPath)}`
+        : swaggerPath
     );
     const urlLastSubdirectory = finalPath.split('/').slice(-1).pop() || '';
     const validatedGlobalPrefix =
