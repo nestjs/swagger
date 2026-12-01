@@ -41,6 +41,15 @@ import { AbstractFileVisitor } from './abstract.visitor.js';
 
 type ClassMetadata = Record<string, ts.ObjectLiteralExpression>;
 
+// Initializer types the plugin documents without a type annotation
+const INFERABLE_TYPE_NAMES = new Set([
+  'Boolean',
+  'Number',
+  'String',
+  'BigInt',
+  'Date'
+]);
+
 export class ModelClassVisitor extends AbstractFileVisitor {
   private readonly _typeImports: Record<string, string> = {};
   private readonly _collectedMetadata: Record<string, ClassMetadata> = {};
@@ -409,7 +418,8 @@ export class ModelClassVisitor extends AbstractFileVisitor {
         typeChecker,
         existingProperties,
         hostFilename,
-        options
+        options,
+        node
       ),
       ...this.createDescriptionAndTsDocTagPropertyAssignments(
         factory,
@@ -484,7 +494,8 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     typeChecker: ts.TypeChecker,
     existingProperties: ts.NodeArray<ts.PropertyAssignment>,
     hostFilename: string,
-    options: PluginOptions
+    options: PluginOptions,
+    declaration?: ts.Node
   ): ts.PropertyAssignment[] {
     const key = 'type';
     if (hasPropertyKey(key, existingProperties)) {
@@ -613,7 +624,16 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     }
 
     // Fallback: emit a lazy `type: () => Identifier` when we can resolve a referenceable type name
-    const type = typeChecker.getTypeAtLocation(node as any);
+    let type = typeChecker.getTypeAtLocation(node as any);
+    if (!node && declaration) {
+      // No type annotation (e.g. "page = 1"): the type is inferred from the
+      // initializer. One that can't be referenced (e.g. "= {}") stays Object.
+      const inferredType = typeChecker.getTypeAtLocation(declaration);
+      const { typeName } = getTypeReferenceAsString(inferredType, typeChecker);
+      if (INFERABLE_TYPE_NAMES.has(typeName)) {
+        type = inferredType;
+      }
+    }
     if (!type) {
       return [];
     }

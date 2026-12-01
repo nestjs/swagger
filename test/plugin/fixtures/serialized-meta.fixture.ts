@@ -126,7 +126,7 @@ export default async () => {
                 minLength: 3,
                 maxLength: 5
               },
-              date: { required: true, type: () => Object, default: new Date() },
+              date: { required: true, type: () => Date, default: new Date() },
               active: { required: true, type: () => Boolean, default: false },
               name: { required: true, type: () => String },
               age: {
