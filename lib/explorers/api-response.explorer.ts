@@ -21,8 +21,8 @@ export const exploreGlobalApiResponseMetadata = (
   schemas: Record<string, SchemaObject>,
   responseObjectFactory: ResponseObjectFactory,
   globalResponses: GlobalResponses,
-  metatype: Type<unknown>,
-  factories: FactoriesNeededByResponseFactory
+  factories: FactoriesNeededByResponseFactory,
+  metatype: Type<unknown>
 ) => {
   const responses: ApiResponseMetadata[] = Reflect.getMetadata(
     DECORATORS.API_RESPONSE,
