@@ -6,7 +6,8 @@ import pickBy from 'es-toolkit/compat/pickBy';
 import { DECORATORS } from '../constants.js';
 import {
   ParameterLocation,
-  ParameterObject
+  ParameterObject,
+  SchemaObject
 } from '../interfaces/open-api-spec.interface.js';
 import { SwaggerEnumType } from '../types/swagger-enum.type.js';
 import { getEnumType, getEnumValues } from '../utils/enum.utils.js';
@@ -62,7 +63,7 @@ export function ApiHeader(
     param.schema = {
       ...param.schema,
       enum: enumValues,
-      type: getEnumType(enumValues)
+      type: getEnumType(enumValues, (options.schema as SchemaObject)?.type)
     };
   }
 

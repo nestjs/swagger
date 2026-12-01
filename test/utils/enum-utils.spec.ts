@@ -25,6 +25,12 @@ describe('enum.utils', () => {
     it('should return "string" for mixed string/number values', () => {
       expect(getEnumType(['a', 1])).toBe('string');
     });
+
+    it('should keep a declared "integer" type for number enum values', () => {
+      expect(getEnumType([1, 2], 'integer')).toBe('integer');
+      expect(getEnumType(['a', 'b'], 'integer')).toBe('string');
+      expect(getEnumType([1, 2], 'string')).toBe('number');
+    });
   });
 
   describe('getEnumValues', () => {
