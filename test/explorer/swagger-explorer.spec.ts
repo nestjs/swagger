@@ -559,6 +559,12 @@ describe('SwaggerExplorer', () => {
         return Promise.resolve(new Foo());
       }
 
+      @Get(':id/details')
+      @ApiOkResponse({ type: Foo })
+      findDetails(): Promise<Foo> {
+        return Promise.resolve(new Foo());
+      }
+
       static [METADATA_FACTORY_NAME]() {
         return {
           find: {
@@ -580,7 +586,11 @@ describe('SwaggerExplorer', () => {
             ],
             type: Foo
           },
-          findLatest: { type: Foo }
+          findLatest: { type: Foo },
+          findDetails: {
+            responses: [{ status: 404, description: 'Foo not found' }],
+            type: Foo
+          }
         };
       }
     }
@@ -645,6 +655,15 @@ describe('SwaggerExplorer', () => {
 
       expect(routes[3].responses).toEqual({
         default: { description: 'Latest foo' }
+      });
+    });
+
+    it('should keep @throws responses next to an explicit success response', () => {
+      const routes = exploreFooController();
+
+      expect(Object.keys(routes[4].responses)).toEqual(['200', '404']);
+      expect(routes[4].responses['404']).toEqual({
+        description: 'Foo not found'
       });
     });
   });

@@ -187,11 +187,11 @@ function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
         DECORATORS.API_RESPONSE,
         descriptor?.value ?? prototype
       );
-      if (hasSuccessResponse(existing)) {
-        return;
-      }
+      // An explicit success response replaces the inferred one, not the
+      // `@throws` responses
+      const inferred = hasSuccessResponse(existing) ? [] : [meta];
       // overrideExisting: false would skip every response after the first one.
-      [meta, ...responses]
+      [...inferred, ...responses]
         .filter((response) => !existing?.[response.status])
         .forEach((response) =>
           ApiResponse(response)(prototype, key, descriptor)
