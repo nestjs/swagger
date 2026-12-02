@@ -600,4 +600,60 @@ export class AppController {
       `openapi.ApiResponse({ status: 200, type: [Item] })`
     );
   });
+
+  it('should add the response type of a return type that can be null', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'cats.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+    const controllerText = `
+      import { Controller, Get } from '@nestjs/common';
+
+      export class Cat {
+        name: string;
+      }
+
+      @Controller('cats')
+      export class CatsController {
+        @Get(':id')
+        findOne(): Promise<Cat | null> {
+          return Promise.resolve(null);
+        }
+
+        @Get()
+        findAll(): Promise<Cat[] | null> {
+          return Promise.resolve(null);
+        }
+
+        @Get('first')
+        findFirst(): Cat | null | undefined {
+          return undefined;
+        }
+      }
+    `;
+
+    const result = ts.transpileModule(controllerText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({}, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: require("./cats.controller").Cat })\n], CatsController.prototype, "findOne"`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: [require("./cats.controller").Cat] })\n], CatsController.prototype, "findAll"`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: require("./cats.controller").Cat })\n], CatsController.prototype, "findFirst"`
+    );
+  });
 });
