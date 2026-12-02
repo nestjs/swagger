@@ -588,7 +588,10 @@ export class SchemaObjectFactory {
       return {
         ...omit(metadata, 'enum'),
         type: 'array',
-        items: { type: getEnumType(enumValues), enum: enumValues }
+        items: {
+          type: getEnumType(enumValues, metadata.type),
+          enum: enumValues
+        }
       } as unknown as T;
     }
     return {

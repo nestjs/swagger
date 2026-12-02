@@ -79,13 +79,12 @@ export function createApiPropertyDecorator(
       !options.type
     );
   } else if (isEnumArray(options)) {
-    options.type = 'array';
-
     const enumValues = getEnumValues(options.enum);
     options.items = {
-      type: getEnumType(enumValues),
+      type: getEnumType(enumValues, options.type),
       enum: enumValues
     };
+    options.type = 'array';
     delete options.enum;
   } else if ('enum' in options && options.enum !== undefined) {
     const enumValues = getEnumValues(options.enum);

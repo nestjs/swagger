@@ -1745,6 +1745,72 @@ describe('SwaggerExplorer', () => {
       expect(schemas2['QueryEnum']).toBeDefined();
       expect(schemas2['QueryEnum'].enum).toEqual([1, 2, 3]);
     });
+
+    it('should keep a declared integer type of numeric enum values', () => {
+      class CreateTicketDto {
+        @ApiProperty({ enum: [1, 2, 3], type: 'integer', isArray: true })
+        priorities: number[];
+
+        @ApiProperty({ enum: () => [1, 2], type: 'integer', isArray: true })
+        levels: number[];
+      }
+
+      @Controller('')
+      class TicketsController {
+        @Post('tickets/:level')
+        @ApiParam({ name: 'level', enum: [1, 2, 3], type: 'integer' })
+        @ApiQuery({ name: 'page', enum: [1, 2, 3], type: 'integer' })
+        @ApiQuery({
+          name: 'pages',
+          enum: [1, 2, 3],
+          type: 'integer',
+          isArray: true
+        })
+        @ApiHeader({
+          name: 'x-version',
+          enum: [1, 2],
+          schema: { type: 'integer' }
+        })
+        create(@Body() dto: CreateTicketDto): Promise<void> {
+          return Promise.resolve();
+        }
+      }
+
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new TicketsController(),
+          metatype: TicketsController
+        } as InstanceWrapper<TicketsController>,
+        new ApplicationConfig(),
+        { modulePath: '', globalPrefix: '' }
+      );
+      const schemas = Object.fromEntries(
+        (routes[0].root.parameters as any[])
+          .filter((param) => param.in !== 'body')
+          .map((param) => [param.name, param.schema])
+      );
+
+      expect(schemas.level).toEqual({ type: 'integer', enum: [1, 2, 3] });
+      expect(schemas.page).toEqual({ type: 'integer', enum: [1, 2, 3] });
+      expect(schemas.pages).toEqual({
+        type: 'array',
+        items: { type: 'integer', enum: [1, 2, 3] }
+      });
+      expect(schemas['x-version']).toEqual({ type: 'integer', enum: [1, 2] });
+      expect(
+        (explorer.getSchemas().CreateTicketDto.properties as any).priorities
+      ).toEqual({
+        type: 'array',
+        items: { type: 'integer', enum: [1, 2, 3] }
+      });
+      expect(
+        (explorer.getSchemas().CreateTicketDto.properties as any).levels
+      ).toEqual({
+        type: 'array',
+        items: { type: 'integer', enum: [1, 2] }
+      });
+    });
   });
 
   describe('when headers are defined', () => {
