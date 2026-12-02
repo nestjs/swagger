@@ -29,6 +29,7 @@ import mapValues from 'es-toolkit/compat/mapValues';
 import omit from 'es-toolkit/compat/omit';
 import omitBy from 'es-toolkit/compat/omitBy';
 import pick from 'es-toolkit/compat/pick';
+import uniq from 'es-toolkit/compat/uniq';
 import { parse, Wildcard } from 'path-to-regexp';
 import { DECORATORS } from './constants.js';
 import {
@@ -655,6 +656,10 @@ export class SwaggerExplorer {
         const globalValue = metadata[key];
         if (metadata.depth) {
           return this.deepMergeMetadata(globalValue, value, metadata.depth);
+        }
+        // A tag of both the controller and the method is listed once
+        if (key === 'tags') {
+          return uniq(this.mergeValues(globalValue, value) as string[]);
         }
         return this.mergeValues(globalValue, value);
       };

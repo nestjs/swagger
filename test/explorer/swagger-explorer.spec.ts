@@ -5190,6 +5190,31 @@ describe('SwaggerExplorer', () => {
     });
   });
 
+  describe('when a tag is on both the controller and the method', () => {
+    @ApiTags('cats')
+    @Controller('cats')
+    class CatsController {
+      @ApiTags('cats', 'admin')
+      @Get()
+      findAll() {}
+    }
+
+    it('should list the tag once', () => {
+      const [route] = new SwaggerExplorer(
+        schemaObjectFactory
+      ).exploreController(
+        {
+          instance: new CatsController(),
+          metatype: CatsController
+        } as InstanceWrapper<CatsController>,
+        new ApplicationConfig(),
+        {}
+      );
+
+      expect(route.tags).toEqual(['cats', 'admin']);
+    });
+  });
+
   describe('when controller-level metadata is shared by several operations', () => {
     @ApiBearerAuth()
     @ApiTags('foos')
