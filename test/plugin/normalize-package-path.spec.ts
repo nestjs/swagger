@@ -22,9 +22,9 @@ describe('normalizePackagePath', () => {
   });
 
   it('should strip @types prefix inside node_modules', () => {
-    expect(
-      normalizePackagePath('../node_modules/@types/express/index')
-    ).toBe('express');
+    expect(normalizePackagePath('../node_modules/@types/express/index')).toBe(
+      'express'
+    );
   });
 
   it('should strip /index suffix from package paths', () => {
@@ -45,5 +45,32 @@ describe('normalizePackagePath', () => {
     expect(
       normalizePackagePath('../../../packages/product-warehouse/dist/index')
     ).toBe('../../../packages/product-warehouse/dist/index');
+  });
+  it('should keep the package name of a package installed by pnpm', () => {
+    expect(
+      normalizePackagePath(
+        '../node_modules/.pnpm/shared-dto@1.0.0/node_modules/shared-dto/dist/toy'
+      )
+    ).toBe('shared-dto/dist/toy');
+    expect(
+      normalizePackagePath(
+        '../node_modules/.pnpm/@acme+dto@1.0.0/node_modules/@acme/dto/dist/toy'
+      )
+    ).toBe('@acme/dto/dist/toy');
+  });
+
+  it('should only strip a trailing /index segment', () => {
+    expect(normalizePackagePath('../node_modules/@acme/indexer/dist/toy')).toBe(
+      '@acme/indexer/dist/toy'
+    );
+    expect(
+      normalizePackagePath('../node_modules/some-lib/dist/indexes/toy')
+    ).toBe('some-lib/dist/indexes/toy');
+  });
+
+  it('should only strip the @types scope', () => {
+    expect(normalizePackagePath('../node_modules/@typesafe/dto/dist/toy')).toBe(
+      '@typesafe/dto/dist/toy'
+    );
   });
 });

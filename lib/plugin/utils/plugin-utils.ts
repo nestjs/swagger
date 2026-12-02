@@ -509,7 +509,7 @@ export function replaceImportPath(
           from,
           relativePath.slice(
             0,
-            relativePath.indexOf('node_modules') + 'node_modules'.length
+            relativePath.lastIndexOf('node_modules/') + 'node_modules'.length
           )
         );
         extension = getPackageSubpathExtension(
@@ -897,29 +897,17 @@ export function collectSourceImportSpecifiers(
 }
 
 export function normalizePackagePath(importPath: string): string {
-  const nodeModulesText = 'node_modules';
-  const nodeModulePos = importPath.indexOf(nodeModulesText);
+  const nodeModulesText = 'node_modules/';
+  // The last one: pnpm keeps packages in `node_modules/.pnpm/<name>@<version>/node_modules/<name>`
+  const nodeModulePos = importPath.lastIndexOf(nodeModulesText);
   if (nodeModulePos < 0) {
     return importPath;
   }
 
-  let packagePath = importPath.slice(
-    nodeModulePos + nodeModulesText.length + 1 // skip the trailing slash
-  );
-
-  const typesText = '@types';
-  const typesPos = packagePath.indexOf(typesText);
-  if (typesPos >= 0) {
-    packagePath = packagePath.slice(typesPos + typesText.length + 1);
-  }
-
-  const indexText = '/index';
-  const indexPos = packagePath.indexOf(indexText);
-  if (indexPos >= 0) {
-    packagePath = packagePath.slice(0, indexPos);
-  }
-
-  return packagePath;
+  return importPath
+    .slice(nodeModulePos + nodeModulesText.length)
+    .replace(/^@types\//, '')
+    .replace(/\/index$/, '');
 }
 
 /**
