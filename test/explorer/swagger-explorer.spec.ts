@@ -3389,6 +3389,51 @@ describe('SwaggerExplorer', () => {
         allLinks
       );
     });
+
+    it('should add links to controller-level and global responses', () => {
+      class User {
+        @ApiProperty()
+        id: string;
+      }
+
+      @Controller({ path: 'users', version: '1' })
+      @ApiResponse({ status: 202, type: User })
+      class UserController {
+        @Get(':id')
+        getUser(@Param('id') id: string) {}
+
+        @Get(':userId/posts')
+        @ApiLink({ from: User, routeParam: 'userId' })
+        getPosts(@Param('userId') userId: string) {}
+      }
+
+      const config = new ApplicationConfig();
+      config.enableVersioning({ type: VersioningType.URI });
+      const explorer = new SwaggerExplorer(schemaObjectFactory, {
+        globalResponses: { 203: { description: '', type: User } }
+      });
+      const routes = explorer.exploreController(
+        {
+          instance: new UserController(),
+          metatype: UserController
+        } as InstanceWrapper<UserController>,
+        config,
+        { modulePath: 'path' }
+      );
+
+      const links = {
+        UserController_getPosts_from_id: {
+          operationId: 'UserController_getPosts_v1',
+          parameters: { userId: '$response.body#/id' }
+        }
+      };
+      expect((routes[0].responses['202'] as ResponseObject).links).toEqual(
+        links
+      );
+      expect((routes[0].responses['203'] as ResponseObject).links).toEqual(
+        links
+      );
+    });
   });
 
   describe('when params are defined', () => {

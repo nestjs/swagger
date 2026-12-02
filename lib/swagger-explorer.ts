@@ -67,7 +67,10 @@ import {
 } from './interfaces/open-api-spec.interface.js';
 import { StandardSchemaConverter } from './interfaces/swagger-document-options.interface.js';
 import { MimetypeContentWrapper } from './services/mimetype-content-wrapper.js';
-import { ResponseObjectFactory } from './services/response-object-factory.js';
+import {
+  FactoriesNeededByResponseFactory,
+  ResponseObjectFactory
+} from './services/response-object-factory.js';
 import { SchemaObjectFactory } from './services/schema-object-factory.js';
 import { getClassExtensions } from './utils/get-class-extensions.util.js';
 import { isBodyParameter } from './utils/is-body-parameter.util.js';
@@ -167,16 +170,7 @@ export class SwaggerExplorer {
           this.schemas,
           this.responseObjectFactory,
           this.options.globalResponses ?? {},
-          {
-            operationId: this.operationIdFactory,
-            operationVersion: (controller: Function, method: Function) =>
-              this.getLinkedOperationVersion(
-                controller,
-                method,
-                applicationConfig.getVersioning()
-              ),
-            linkName: this.linkNameFactory
-          }
+          this.getResponseFactories(applicationConfig)
         )
       ]
     };
@@ -224,9 +218,13 @@ export class SwaggerExplorer {
     if (isEmpty(methodNames)) {
       return [];
     }
-    const globalMetadata = this.exploreGlobalMetadata(metatype, {
-      autoTagControllers: options.autoTagControllers
-    });
+    const globalMetadata = this.exploreGlobalMetadata(
+      metatype,
+      applicationConfig,
+      {
+        autoTagControllers: options.autoTagControllers
+      }
+    );
     const ctrlExtraModels = exploreGlobalApiExtraModelsMetadata(metatype);
     this.registerExtraModels(ctrlExtraModels);
 
@@ -345,6 +343,7 @@ export class SwaggerExplorer {
 
   private exploreGlobalMetadata(
     metatype: Type<unknown>,
+    applicationConfig: ApplicationConfig,
     options: {
       autoTagControllers?: boolean;
     }
@@ -356,7 +355,8 @@ export class SwaggerExplorer {
         null,
         this.schemas,
         this.responseObjectFactory,
-        this.options.globalResponses ?? {}
+        this.options.globalResponses ?? {},
+        this.getResponseFactories(applicationConfig)
       ),
       exploreGlobalApiHeaderMetadata,
       exploreGlobalApiCallbacksMetadata.bind(
@@ -521,6 +521,21 @@ export class SwaggerExplorer {
       methodKey,
       version
     );
+  }
+
+  private getResponseFactories(
+    applicationConfig: ApplicationConfig
+  ): FactoriesNeededByResponseFactory {
+    return {
+      operationId: this.operationIdFactory,
+      operationVersion: (controller: Function, method: Function) =>
+        this.getLinkedOperationVersion(
+          controller,
+          method,
+          applicationConfig.getVersioning()
+        ),
+      linkName: this.linkNameFactory
+    };
   }
 
   /**
