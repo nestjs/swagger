@@ -4238,4 +4238,44 @@ describe('SchemaObjectFactory', () => {
       });
     });
   });
+
+  describe('when an object literal property has its own options', () => {
+    // Metadata the CLI plugin generates for
+    // `address?: { street?: string } | null` with a description
+    class Order {
+      @ApiProperty({
+        type: () => ({ street: { required: false, type: () => String } }),
+        description: 'Where to ship the order',
+        nullable: true
+      })
+      address: Record<string, any> | null;
+
+      @ApiProperty({
+        type: () => [{ sku: { required: false, type: () => String } }],
+        description: 'Ordered items'
+      })
+      items: Record<string, any>[];
+    }
+
+    it('should keep them and omit an empty "required" list', () => {
+      const schemas: Record<string, SchemaObject> = {};
+
+      schemaObjectFactory.exploreModelSchema(Order, schemas);
+
+      expect(schemas.Order.properties.address).toEqual({
+        type: 'object',
+        description: 'Where to ship the order',
+        nullable: true,
+        properties: { street: { type: 'string' } }
+      });
+      expect(schemas.Order.properties.items).toEqual({
+        type: 'array',
+        description: 'Ordered items',
+        items: {
+          type: 'object',
+          properties: { sku: { type: 'string' } }
+        }
+      });
+    });
+  });
 });
