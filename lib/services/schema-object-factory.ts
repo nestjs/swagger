@@ -312,7 +312,9 @@ export class SchemaObjectFactory {
         schema: {
           type: schemaFromObjectLiteral.type,
           properties: schemaFromObjectLiteral.properties,
-          required: schemaFromObjectLiteral.required
+          ...(schemaFromObjectLiteral.required && {
+            required: schemaFromObjectLiteral.required
+          })
         },
         selfRequired: param.required
       };
@@ -873,12 +875,20 @@ export class SchemaObjectFactory {
       properties[key] = validMetadataObject;
     });
 
-    const schema = {
+    const schema: {
+      name: string;
+      type: 'object';
+      properties: Record<string, any>;
+      required?: string[];
+    } = {
       name: key,
       type: 'object',
-      properties,
-      required
+      properties
     };
+    // An empty "required" array is not valid in OpenAPI 3.0
+    if (required.length > 0) {
+      schema.required = required;
+    }
     return schema;
   }
 
@@ -997,8 +1007,17 @@ export class SchemaObjectFactory {
         typeRef as Record<string, any>,
         schemas
       );
+      // Keep the options of the property itself (e.g. "description" or "nullable")
+      const propertyOptions = omit(metadata, [
+        'type',
+        'isArray',
+        'required',
+        'name',
+        'selfRequired'
+      ]) as Omit<SchemaObject, 'type' | 'required'>;
       if (metadata.isArray) {
         return {
+          ...propertyOptions,
           name: schemaFromObjectLiteral.name,
           type: 'array',
           items: omit(schemaFromObjectLiteral, 'name'),
@@ -1007,6 +1026,7 @@ export class SchemaObjectFactory {
       }
 
       return {
+        ...propertyOptions,
         ...schemaFromObjectLiteral,
         selfRequired: metadata.required as boolean
       };
