@@ -548,6 +548,34 @@ describe('StandardSchemaOpenApiConverter', () => {
     });
   });
 
+  it('should preserve data inside object-valued examples and defaults', () => {
+    const payload = {
+      const: 'value',
+      $ref: '#/$defs/data',
+      examples: ['text']
+    };
+    const converted = converter.convert({
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: (value: unknown) => ({ value }),
+        jsonSchema: {
+          input: () => ({
+            type: 'object',
+            default: payload,
+            examples: [payload]
+          })
+        }
+      }
+    });
+
+    expect(converted?.schema).toEqual({
+      type: 'object',
+      default: payload,
+      example: payload
+    });
+  });
+
   it('should normalize const and examples inside definitions', () => {
     const converted = converter.convert({
       '~standard': {

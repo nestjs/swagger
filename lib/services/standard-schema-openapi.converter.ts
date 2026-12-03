@@ -24,6 +24,15 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   'definitions'
 ]);
 
+// These keywords contain instance data, which may itself use schema-like keys.
+const SCHEMA_VALUE_KEYWORDS = new Set([
+  'const',
+  'default',
+  'enum',
+  'example',
+  'examples'
+]);
+
 export interface ConvertedStandardSchema {
   schema: SchemaObject | ReferenceObject;
   components: Record<string, SchemaObject>;
@@ -182,6 +191,12 @@ export class StandardSchemaOpenApiConverter {
 
     const rewrittenValue: Record<string, unknown> = {};
     for (const [key, currentValue] of Object.entries(value)) {
+      if (isSchema && SCHEMA_VALUE_KEYWORDS.has(key)) {
+        if (currentValue !== undefined) {
+          rewrittenValue[key] = currentValue;
+        }
+        continue;
+      }
       const rewrittenChild =
         isSchema && SCHEMA_MAP_KEYWORDS.has(key)
           ? this.rewriteSchemaMap(currentValue)
