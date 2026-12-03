@@ -95,6 +95,21 @@ describe('Temporal types', () => {
         format: 'date-time'
       });
     });
+
+    it.each([
+      ['PlainDate', { type: 'string', format: 'date' }],
+      ['PlainTime', { type: 'string' }]
+    ])('maps Temporal.%s to the format of its string form', (name, schema) => {
+      const factory = new ResponseObjectFactory();
+      const result = factory.create(
+        { type: Temporal[name], description: 'OK' } as any,
+        ['application/json'],
+        {},
+        { linkName: () => 'link', operationId: () => 'op' }
+      ) as any;
+
+      expect(result.content['application/json'].schema).toEqual(schema);
+    });
   });
 
   describe('without a global Temporal', () => {
