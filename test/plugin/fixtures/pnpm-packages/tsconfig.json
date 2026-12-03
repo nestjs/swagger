@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "target": "es2022",
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "files": ["src/order.dto.ts"]
+}

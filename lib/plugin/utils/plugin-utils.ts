@@ -500,7 +500,17 @@ export function replaceImportPath(
     const normalizedPath = normalizePackagePath(relativePath);
     const sourceImportReference =
       sourceImport && toSourceImportReference(typeReference, sourceImport);
-    if (normalizedPath !== relativePath) {
+    // pnpm installs a package in `node_modules/.pnpm/<name>@<version>/node_modules/<name>`
+    // and TypeScript resolves the type to that real path. The path up to the
+    // first node_modules only resolves under CommonJS, and the one after the
+    // last node_modules may be a file the package does not export or a
+    // package the app does not depend on, so the specifier the visited file
+    // imports the type through is the one that resolves.
+    const isPnpmStorePath = relativePath.split('node_modules/').length > 2;
+    if (
+      normalizedPath !== relativePath &&
+      !(isPnpmStorePath && sourceImportReference)
+    ) {
       let extension = '';
       if (options.esmCompatible) {
         // The node_modules directory `normalizePackagePath` cut the path at,
@@ -509,7 +519,7 @@ export function replaceImportPath(
           from,
           relativePath.slice(
             0,
-            relativePath.lastIndexOf('node_modules/') + 'node_modules'.length
+            relativePath.indexOf('node_modules') + 'node_modules'.length
           )
         );
         extension = getPackageSubpathExtension(
@@ -520,7 +530,8 @@ export function replaceImportPath(
       }
       relativePath = normalizedPath + extension;
     } else if (sourceImportReference) {
-      // The path leads outside the project without passing through
+      // A path through the pnpm store (see above) comes here as well.
+      // Otherwise the path leads outside the project without passing through
       // node_modules, so `normalizePackagePath` cannot turn it back into a
       // package specifier: this is a workspace package, which TypeScript
       // resolves to the real file that declares the type. The relative path
@@ -898,8 +909,7 @@ export function collectSourceImportSpecifiers(
 
 export function normalizePackagePath(importPath: string): string {
   const nodeModulesText = 'node_modules/';
-  // The last one: pnpm keeps packages in `node_modules/.pnpm/<name>@<version>/node_modules/<name>`
-  const nodeModulePos = importPath.lastIndexOf(nodeModulesText);
+  const nodeModulePos = importPath.indexOf(nodeModulesText);
   if (nodeModulePos < 0) {
     return importPath;
   }

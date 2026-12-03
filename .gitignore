@@ -5,6 +5,8 @@ node_modules
 # plugin fixtures ship one.
 !/test/plugin/fixtures/esm-packages/node_modules/
 !/test/plugin/fixtures/esm-packages/node_modules/.pnpm/*/node_modules/
+!/test/plugin/fixtures/pnpm-packages/node_modules/
+!/test/plugin/fixtures/pnpm-packages/node_modules/.pnpm/*/node_modules/
 
 # IDE
 /.idea
