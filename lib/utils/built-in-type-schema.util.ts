@@ -2,7 +2,7 @@ import isFunction from 'es-toolkit/compat/isFunction';
 import { SchemaObject } from '../interfaces/open-api-spec.interface.js';
 import { SwaggerTypesMapper } from '../services/swagger-types-mapper.js';
 import { isBuiltInType, isPrimitiveTypeName } from './is-built-in-type.util.js';
-import { isDateCtor } from './is-date-ctor.util.js';
+import { getDateCtorFormat, isDateCtor } from './is-date-ctor.util.js';
 
 const swaggerTypesMapper = new SwaggerTypesMapper();
 
@@ -21,7 +21,8 @@ export function isScalarType(type: unknown): boolean {
 
 export function getBuiltInTypeSchema(type: Function | string): SchemaObject {
   if (isDateCtor(type)) {
-    return { type: 'string', format: 'date-time' };
+    const format = getDateCtorFormat(type);
+    return { type: 'string', ...(format && { format }) };
   }
   if (type === BigInt) {
     return { type: 'integer', format: 'int64' };
