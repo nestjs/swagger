@@ -21,11 +21,11 @@ function getSchemaNameByClass(target: Function): string {
     return target.name;
   }
 
-  return customSchema[customSchema.length - 1].name ?? target.name;
+  return customSchema[customSchema.length - 1]?.name ?? target.name;
 }
 
 export function refs(...models: Function[]) {
   return models.map((item) => ({
-    $ref: getSchemaPath(item.name)
+    $ref: getSchemaPath(item)
   }));
 }

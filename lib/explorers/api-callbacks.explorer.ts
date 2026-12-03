@@ -1,22 +1,25 @@
 import { Type } from '@nestjs/common';
 import isFunction from 'es-toolkit/compat/isFunction';
+import isString from 'es-toolkit/compat/isString';
+import { getTypeIsArrayTuple } from '../decorators/helpers.js';
 import { DECORATORS } from '../constants.js';
 import { getSchemaPath } from '../utils/index.js';
 import { CallBackObject } from '../interfaces/callback-object.interface.js';
-import { SchemaObject } from '../interfaces/open-api-spec.interface.js';
+import {
+  ReferenceObject,
+  SchemaObject
+} from '../interfaces/open-api-spec.interface.js';
 import { SchemaObjectFactory } from '../services/schema-object-factory.js';
-import { isBuiltInType } from '../utils/is-built-in-type.util.js';
+import {
+  getBuiltInTypeSchema,
+  isScalarType
+} from '../utils/built-in-type-schema.util.js';
 
-export const exploreApiCallbacksMetadata = (
+const mapCallbacksToSwaggerCallbacks = (
+  callbacksData: CallBackObject<string | Function>[],
   schemas: Record<string, SchemaObject>,
-  schemaObjectFactory: SchemaObjectFactory,
-  instance: object,
-  prototype: Type<unknown>,
-  method: object
+  schemaObjectFactory: SchemaObjectFactory
 ) => {
-  const callbacksData = Reflect.getMetadata(DECORATORS.API_CALLBACKS, method);
-  if (!callbacksData) return callbacksData;
-
   return callbacksData.reduce(
     (acc, callbackData: CallBackObject<string | Function>) => {
       const {
@@ -26,8 +29,23 @@ export const exploreApiCallbacksMetadata = (
         requestBody,
         expectedResponse
       } = callbackData;
-      if (isFunction(requestBody.type) && !isBuiltInType(requestBody.type)) {
-        schemaObjectFactory.exploreModelSchema(requestBody.type, schemas);
+      const [type, isArray] = getTypeIsArrayTuple(requestBody.type, false);
+      let schema: SchemaObject | ReferenceObject;
+      if (isScalarType(type)) {
+        // A built-in type has no component to reference, so it is documented
+        // inline, like the type of a response
+        schema = getBuiltInTypeSchema(type);
+      } else if (isFunction(type)) {
+        schemaObjectFactory.exploreModelSchema(type, schemas);
+        schema = { $ref: getSchemaPath(type) };
+      } else if (isString(type)) {
+        // The name of a model, e.g. one added with @ApiExtraModels()
+        schema = { $ref: getSchemaPath(type) };
+      } else {
+        schema = {};
+      }
+      if (isArray) {
+        schema = { type: 'array', items: schema };
       }
       return {
         ...acc,
@@ -38,9 +56,7 @@ export const exploreApiCallbacksMetadata = (
                 required: true,
                 content: {
                   'application/json': {
-                    schema: {
-                      $ref: getSchemaPath(requestBody.type)
-                    }
+                    schema
                   }
                 }
               },
@@ -57,5 +73,41 @@ export const exploreApiCallbacksMetadata = (
       };
     },
     {}
+  );
+};
+
+export const exploreGlobalApiCallbacksMetadata = (
+  schemas: Record<string, SchemaObject>,
+  schemaObjectFactory: SchemaObjectFactory,
+  metatype: Type<unknown>
+) => {
+  const callbacksData = Reflect.getMetadata(DECORATORS.API_CALLBACKS, metatype);
+  if (!callbacksData) {
+    return undefined;
+  }
+
+  return {
+    callbacks: mapCallbacksToSwaggerCallbacks(
+      callbacksData,
+      schemas,
+      schemaObjectFactory
+    )
+  };
+};
+
+export const exploreApiCallbacksMetadata = (
+  schemas: Record<string, SchemaObject>,
+  schemaObjectFactory: SchemaObjectFactory,
+  instance: object,
+  prototype: Type<unknown>,
+  method: object
+) => {
+  const callbacksData = Reflect.getMetadata(DECORATORS.API_CALLBACKS, method);
+  if (!callbacksData) return callbacksData;
+
+  return mapCallbacksToSwaggerCallbacks(
+    callbacksData,
+    schemas,
+    schemaObjectFactory
   );
 };

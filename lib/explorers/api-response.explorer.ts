@@ -21,8 +21,8 @@ export const exploreGlobalApiResponseMetadata = (
   schemas: Record<string, SchemaObject>,
   responseObjectFactory: ResponseObjectFactory,
   globalResponses: GlobalResponses,
-  metatype: Type<unknown>,
-  factories: FactoriesNeededByResponseFactory
+  factories: FactoriesNeededByResponseFactory,
+  metatype: Type<unknown>
 ) => {
   const responses: ApiResponseMetadata[] = Reflect.getMetadata(
     DECORATORS.API_RESPONSE,
@@ -62,6 +62,7 @@ export const exploreGlobalApiResponseMetadata = (
 export const exploreApiResponseMetadata = (
   schemas: Record<string, SchemaObject>,
   responseObjectFactory: ResponseObjectFactory,
+  globalResponses: GlobalResponses,
   factories: FactoriesNeededByResponseFactory,
   instance: object,
   prototype: Type<unknown>,
@@ -90,7 +91,12 @@ export const exploreApiResponseMetadata = (
     );
   }
   const status = getStatusCode(method);
-  if (status) {
+  // Controller and global responses for this status take precedence.
+  const classResponses = Reflect.getMetadata(
+    DECORATORS.API_RESPONSE,
+    metatype ?? prototype?.constructor
+  );
+  if (status && !classResponses?.[status] && !globalResponses[status]) {
     return { [status]: { description: '' } };
   }
   return undefined;
@@ -181,11 +187,11 @@ function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
         DECORATORS.API_RESPONSE,
         descriptor?.value ?? prototype
       );
-      if (hasSuccessResponse(existing)) {
-        return;
-      }
+      // An explicit success response replaces the inferred one, not the
+      // `@throws` responses
+      const inferred = hasSuccessResponse(existing) ? [] : [meta];
       // overrideExisting: false would skip every response after the first one.
-      [meta, ...responses]
+      [...inferred, ...responses]
         .filter((response) => !existing?.[response.status])
         .forEach((response) =>
           ApiResponse(response)(prototype, key, descriptor)

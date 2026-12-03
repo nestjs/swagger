@@ -76,22 +76,32 @@ export function isLazyEnumTypeInferred(lazyEnum: object): boolean {
   return lazyEnumsWithInferredType.has(lazyEnum);
 }
 
+/**
+ * Infers the schema type of the enum `values`. Numeric values keep a declared
+ * `integer` type.
+ */
 export function getEnumType(
-  values: (string | number | boolean)[]
-): 'string' | 'number' | 'boolean' {
+  values: (string | number | boolean)[],
+  declaredType?: unknown
+): 'string' | 'number' | 'integer' | 'boolean' {
   const hasString = values.filter(isString).length > 0;
   if (hasString) {
     return 'string';
   }
   const hasBoolean = values.filter((v) => typeof v === 'boolean').length > 0;
-  return hasBoolean ? 'boolean' : 'number';
+  if (hasBoolean) {
+    return 'boolean';
+  }
+  return declaredType === 'integer' ? 'integer' : 'number';
 }
 
 export function addEnumArraySchema(
   paramDefinition: Partial<
     Record<'schema' | 'isArray' | 'enumName' | 'enumSchema', any>
   >,
-  decoratorOptions: Partial<Record<'enum' | 'enumName' | 'enumSchema', any>>
+  decoratorOptions: Partial<
+    Record<'enum' | 'enumName' | 'enumSchema' | 'type', any>
+  >
 ) {
   const paramSchema: SchemaObject = paramDefinition.schema || {};
   paramDefinition.schema = paramSchema;
@@ -100,7 +110,7 @@ export function addEnumArraySchema(
 
   const enumValues = getEnumValues(decoratorOptions.enum);
   paramSchema.items = {
-    type: getEnumType(enumValues),
+    type: getEnumType(enumValues, decoratorOptions.type),
     enum: enumValues
   };
 
@@ -122,7 +132,7 @@ export function addEnumSchema(
 
   paramDefinition.schema = paramSchema;
   paramSchema.enum = enumValues;
-  paramSchema.type = getEnumType(enumValues);
+  paramSchema.type = getEnumType(enumValues, decoratorOptions.type);
 
   if (decoratorOptions.enumName) {
     paramDefinition.enumName = decoratorOptions.enumName;

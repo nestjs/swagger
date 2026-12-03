@@ -34,6 +34,10 @@ import {
   appControllerThrowsQuotesTextTranspiled
 } from './fixtures/app.controller-throws-quotes';
 import {
+  appControllerThrowsMultilineText,
+  appControllerThrowsMultilineTextTranspiled
+} from './fixtures/app.controller-throws-multiline';
+import {
   appControllerApiOperationDedupeText,
   appControllerApiOperationDedupeTextTranspiled
 } from './fixtures/app.controller-api-operation-dedupe';
@@ -41,6 +45,10 @@ import {
   appControllerApiOperationArgsText,
   appControllerApiOperationArgsTextTranspiled
 } from './fixtures/app.controller-api-operation-args';
+import {
+  appControllerApiOperationTagsText,
+  appControllerApiOperationTagsTextTranspiled
+} from './fixtures/app.controller-api-operation-tags';
 import {
   appControllerPromisePrefixText,
   appControllerPromisePrefixTextTranspiled
@@ -320,6 +328,29 @@ export class AppController {
     expect(result.outputText).toEqual(appControllerThrowsQuotesTextTranspiled);
   });
 
+  it('should read multi-line and next-line @throws descriptions', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(appControllerThrowsMultilineText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+    expect(result.outputText).toEqual(
+      appControllerThrowsMultilineTextTranspiled
+    );
+  });
+
   it('should not emit duplicate keys when user has supplied controllerKeyOfComment already', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.CommonJS,
@@ -406,6 +437,225 @@ export class AppController {
       }
     });
     expect(result.outputText).toEqual(appControllerParamEnumTextTranspiled);
+  });
+
+  it('should keep @deprecated and @remarks on methods without a summary', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(appControllerApiOperationTagsText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+    expect(result.outputText).toEqual(
+      appControllerApiOperationTagsTextTranspiled
+    );
+  });
+
+  it('should read the JSDoc comment that follows other leading comments', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const controllerText = `
+      import { Controller, Delete, Get } from '@nestjs/common';
+
+      @Controller('cats')
+      export class AppController {
+        // list endpoint
+        /** List the cats */
+        @Get()
+        findAll(): string[] {
+          return [];
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        /**
+         * Delete a cat
+         * @throws {404} Not found
+         */
+        @Delete(':id')
+        remove(): void {}
+      }
+    `;
+
+    const result = ts.transpileModule(controllerText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `openapi.ApiOperation({ summary: "List the cats" })`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiOperation({ summary: "Delete a cat" })`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 404, description: "Not found" })`
+    );
+  });
+
+  it('should keep the @ApiOperation decorators it does not add the comment to', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const controllerText = `
+      import { Controller, Post } from '@nestjs/common';
+      import { ApiOperation } from '@nestjs/swagger';
+
+      const PayoutScope = { security: [{ oauth2: ['payouts:write'] }] };
+
+      @Controller('payouts')
+      export class AppController {
+        /** Sends a payout */
+        @Post()
+        @ApiOperation({ operationId: 'createPayout' })
+        @ApiOperation(PayoutScope)
+        create(): void {}
+      }
+    `;
+
+    const result = ts.transpileModule(controllerText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `(0, swagger_1.ApiOperation)({ summary: "Sends a payout", operationId: 'createPayout' })`
+    );
+    expect(result.outputText).toContain(
+      '(0, swagger_1.ApiOperation)(PayoutScope)'
+    );
+  });
+
+  it('should emit negative members of numeric literal union params', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const controllerText = `
+      import { Controller, Get, Param } from '@nestjs/common';
+
+      class Item {}
+
+      @Controller('items')
+      export class AppController {
+        /** Find items in one direction */
+        @Get(':dir')
+        findByDirection(@Param('dir') dir: -1 | 1): Item[] {
+          return [];
+        }
+      }
+    `;
+
+    const result = ts.transpileModule(controllerText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `openapi.ApiParam({ name: "dir", enum: [1, -1] })`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiOperation({ summary: "Find items in one direction" })`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: [Item] })`
+    );
+  });
+
+  it('should add the response type of a return type that can be null', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'cats.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+    const controllerText = `
+      import { Controller, Get } from '@nestjs/common';
+
+      export class Cat {
+        name: string;
+      }
+
+      @Controller('cats')
+      export class CatsController {
+        @Get(':id')
+        findOne(): Promise<Cat | null> {
+          return Promise.resolve(null);
+        }
+
+        @Get()
+        findAll(): Promise<Cat[] | null> {
+          return Promise.resolve(null);
+        }
+
+        @Get('first')
+        findFirst(): Cat | null | undefined {
+          return undefined;
+        }
+      }
+    `;
+
+    const result = ts.transpileModule(controllerText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({}, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: require("./cats.controller").Cat })\n], CatsController.prototype, "findOne"`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: [require("./cats.controller").Cat] })\n], CatsController.prototype, "findAll"`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: require("./cats.controller").Cat })\n], CatsController.prototype, "findFirst"`
+    );
   });
 
   it('should resolve Temporal response types to Object when the runtime has no global Temporal', () => {

@@ -77,6 +77,11 @@ import {
 } from './fixtures/record-type.dto';
 import { temporalDtoText } from './fixtures/temporal.dto';
 
+import {
+  readonlyArrayDtoText,
+  readonlyArrayDtoTextTranspiled
+} from './fixtures/readonly-array.dto';
+
 describe('API model properties', () => {
   it.each(['true', 'false'])(
     'should preserve a synthetic boolean identifier default of %s',
@@ -297,6 +302,78 @@ describe('API model properties', () => {
     );
     expect(result.outputText).toContain(
       `person: { required: true, type: "object", additionalProperties: { type: "string" }, example: { "surname": "O'Brien" } }`
+    );
+  });
+
+  it('should read the JSDoc comment that follows other leading comments', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'leading-comments.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const dtoText = `
+      export class LeadingCommentsDto {
+        id: string; // primary key
+
+        /** The name */
+        name: string;
+
+        // legacy: string;
+        /**
+         * The age
+         * @example 3
+         */
+        age: number;
+
+        /* eslint-disable-next-line */
+        /** The color */
+        color: string;
+
+        /** Old description */
+        /** New description */
+        label: string;
+
+        /** The nickname */
+        // TODO: rename
+        nickname: string;
+
+        /** The title */
+        /**/
+        title: string;
+      }
+    `;
+
+    const result = ts.transpileModule(dtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `name: { required: true, type: () => String, description: "The name" }`
+    );
+    expect(result.outputText).toContain(
+      `age: { required: true, type: () => Number, description: "The age", example: 3 }`
+    );
+    expect(result.outputText).toContain(
+      `color: { required: true, type: () => String, description: "The color" }`
+    );
+    expect(result.outputText).toContain(
+      `label: { required: true, type: () => String, description: "New description" }`
+    );
+    expect(result.outputText).toContain(
+      `nickname: { required: true, type: () => String, description: "The nickname" }`
+    );
+    expect(result.outputText).toContain(
+      `title: { required: true, type: () => String, description: "The title" }`
     );
   });
 
@@ -603,6 +680,33 @@ describe('API model properties', () => {
     expect(result.outputText).toEqual(recordDtoTextTranspiled);
   });
 
+  it('should type readonly arrays like mutable ones', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'readonly-array.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(readonlyArrayDtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [
+          before(
+            { introspectComments: true, classValidatorShim: true },
+            fakeProgram
+          )
+        ]
+      }
+    });
+    expect(result.outputText).toEqual(readonlyArrayDtoTextTranspiled);
+  });
+
   it('should remove properties from metadata when properties removed from dto', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.CommonJS,
@@ -747,6 +851,44 @@ describe('API model properties', () => {
     });
     expect(esmResult.outputText).toEqual(
       parameterPropertyDtoTextTranspiled(true)
+    );
+  });
+
+  it('should support parameter properties declared with override only', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'override-parameter-property.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(
+      `
+export class BaseDto {
+  constructor(public name: string | number, public label: string | number) {}
+}
+
+export class NarrowedDto extends BaseDto {
+  constructor(override name: string, override readonly label: string) {
+    super(name, label);
+  }
+}
+`,
+      {
+        compilerOptions: options,
+        fileName: filename,
+        transformers: {
+          before: [before({ parameterProperties: true }, fakeProgram)]
+        }
+      }
+    );
+
+    expect(result.outputText).toContain(
+      'return { name: { required: true, type: () => String }, label: { required: true, type: () => String } };'
     );
   });
 
@@ -1292,6 +1434,65 @@ describe('API model properties', () => {
       `inlineNumberUnion: { required: true, enum: [1, 2, 3] }`
     );
     expect(result.outputText).not.toContain(`type: () => Object`);
+  });
+
+  it('should emit negative members of numeric literal unions', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2022,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'negative-literal-union.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const dtoText = `
+      type Direction = -1 | 1;
+
+      export class NegativeLiteralUnionDto {
+        level: -1 | 0 | 1;
+        direction?: Direction;
+        offset: -2.5 | 2.5 | null;
+      }
+    `;
+
+    const result = ts.transpileModule(dtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({}, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `level: { required: true, enum: [0, 1, -1] }`
+    );
+    expect(result.outputText).toContain(
+      `direction: { required: false, enum: [1, -1] }`
+    );
+    expect(result.outputText).toContain(
+      `offset: { required: true, nullable: true, enum: [2.5, -2.5] }`
+    );
+
+    const parameterPropertyText = `
+      export class NegativeLiteralUnionDto {
+        constructor(public level: -1 | 1) {}
+      }
+    `;
+
+    const parameterPropertyResult = ts.transpileModule(parameterPropertyText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ parameterProperties: true }, fakeProgram)]
+      }
+    });
+
+    expect(parameterPropertyResult.outputText).toContain(
+      `level: { required: true, enum: [1, -1] }`
+    );
   });
 
   it('should produce enum metadata for single literal types', () => {

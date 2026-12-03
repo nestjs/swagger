@@ -43,7 +43,11 @@ export function isArray(type: Type) {
   if (!symbol) {
     return false;
   }
-  return symbol.getName() === 'Array' && getTypeArguments(type).length === 1;
+  const name = symbol.getName();
+  return (
+    (name === 'Array' || name === 'ReadonlyArray') &&
+    getTypeArguments(type).length === 1
+  );
 }
 
 export function getTypeArguments(type: Type) {
@@ -142,9 +146,22 @@ export function getDefaultTypeFormatFlags(enclosingNode: Node) {
 export function getDocComment(node: Node): DocComment {
   const tsdocParser: TSDocParser = new TSDocParser();
   const parserContext: ParserContext = tsdocParser.parseString(
-    node.getFullText()
+    getJSDocText(node)
   );
   return parserContext.docComment;
+}
+
+// TSDoc only parses text that starts with `/**`, so skip the comments before the JSDoc block.
+// `/**/` is an empty block comment, not a JSDoc (TypeScript skips it too).
+function getJSDocText(node: Node): string {
+  const text = node.getSourceFile().text;
+  const jsDoc = (ts.getLeadingCommentRanges(text, node.pos) ?? [])
+    .filter(
+      (range) =>
+        text.startsWith('/**', range.pos) && text[range.pos + 3] !== '/'
+    )
+    .pop();
+  return jsDoc ? text.slice(jsDoc.pos, jsDoc.end) : node.getFullText();
 }
 
 export function getMainCommentOfNode(node: Node): string {
@@ -268,14 +285,10 @@ export function getTsDocTagsOfNode(node: Node, typeChecker: TypeChecker) {
 }
 
 export function getTsDocErrorsOfNode(node: Node) {
-  const tsdocParser: TSDocParser = new TSDocParser();
-  const parserContext: ParserContext = tsdocParser.parseString(
-    node.getFullText()
-  );
-  const docComment: DocComment = parserContext.docComment;
+  const docComment = getDocComment(node);
 
   const tagResults = [];
-  const errorParsingRegex = /{(\d+)} (.*)/;
+  const errorParsingRegex = /{(\d+)}\s*(.*)/;
 
   const introspectTsDocTags = (docComment: DocComment) => {
     const blocks = docComment.customBlocks.filter(
@@ -284,7 +297,16 @@ export function getTsDocErrorsOfNode(node: Node) {
 
     blocks.forEach((block) => {
       try {
-        const docValue = renderDocNode(block.content).split('\n')[0].trim();
+        const lines = renderDocNode(block.content).split('\n');
+        // TSDoc keeps an unknown tag such as `@memberof` inside the block.
+        const tagLineIndex = lines.findIndex((line) =>
+          line.trim().startsWith('@')
+        );
+        const docValue = lines
+          .slice(0, tagLineIndex === -1 ? lines.length : tagLineIndex)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .join(' ');
         const match = docValue.match(errorParsingRegex);
         // Keep the raw description text so the caller can safely emit it as a
         // string literal. Pre-wrapping it in quotes breaks round-tripping when

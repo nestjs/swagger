@@ -34,6 +34,7 @@ import {
   ApiExtension,
   ApiExtraModels,
   ApiHeader,
+  ApiHideProperty,
   ApiIncludeEndpoint,
   ApiLink,
   ApiNotFoundResponse,
@@ -51,7 +52,11 @@ import {
   ApiWebhook
 } from '../../lib/decorators';
 import { DenormalizedDoc } from '../../lib/interfaces/denormalized-doc.interface';
-import { ResponseObject } from '../../lib/interfaces/open-api-spec.interface';
+import {
+  ReferenceObject,
+  ResponseObject,
+  SchemaObject
+} from '../../lib/interfaces/open-api-spec.interface';
 import { METADATA_FACTORY_NAME } from '../../lib/plugin/plugin-constants';
 import { ModelPropertiesAccessor } from '../../lib/services/model-properties-accessor';
 import { SchemaObjectFactory } from '../../lib/services/schema-object-factory';
@@ -554,6 +559,12 @@ describe('SwaggerExplorer', () => {
         return Promise.resolve(new Foo());
       }
 
+      @Get(':id/details')
+      @ApiOkResponse({ type: Foo })
+      findDetails(): Promise<Foo> {
+        return Promise.resolve(new Foo());
+      }
+
       static [METADATA_FACTORY_NAME]() {
         return {
           find: {
@@ -575,7 +586,11 @@ describe('SwaggerExplorer', () => {
             ],
             type: Foo
           },
-          findLatest: { type: Foo }
+          findLatest: { type: Foo },
+          findDetails: {
+            responses: [{ status: 404, description: 'Foo not found' }],
+            type: Foo
+          }
         };
       }
     }
@@ -640,6 +655,15 @@ describe('SwaggerExplorer', () => {
 
       expect(routes[3].responses).toEqual({
         default: { description: 'Latest foo' }
+      });
+    });
+
+    it('should keep @throws responses next to an explicit success response', () => {
+      const routes = exploreFooController();
+
+      expect(Object.keys(routes[4].responses)).toEqual(['200', '404']);
+      expect(routes[4].responses['404']).toEqual({
+        description: 'Foo not found'
       });
     });
   });
@@ -1740,6 +1764,72 @@ describe('SwaggerExplorer', () => {
       expect(schemas2['QueryEnum']).toBeDefined();
       expect(schemas2['QueryEnum'].enum).toEqual([1, 2, 3]);
     });
+
+    it('should keep a declared integer type of numeric enum values', () => {
+      class CreateTicketDto {
+        @ApiProperty({ enum: [1, 2, 3], type: 'integer', isArray: true })
+        priorities: number[];
+
+        @ApiProperty({ enum: () => [1, 2], type: 'integer', isArray: true })
+        levels: number[];
+      }
+
+      @Controller('')
+      class TicketsController {
+        @Post('tickets/:level')
+        @ApiParam({ name: 'level', enum: [1, 2, 3], type: 'integer' })
+        @ApiQuery({ name: 'page', enum: [1, 2, 3], type: 'integer' })
+        @ApiQuery({
+          name: 'pages',
+          enum: [1, 2, 3],
+          type: 'integer',
+          isArray: true
+        })
+        @ApiHeader({
+          name: 'x-version',
+          enum: [1, 2],
+          schema: { type: 'integer' }
+        })
+        create(@Body() dto: CreateTicketDto): Promise<void> {
+          return Promise.resolve();
+        }
+      }
+
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new TicketsController(),
+          metatype: TicketsController
+        } as InstanceWrapper<TicketsController>,
+        new ApplicationConfig(),
+        { modulePath: '', globalPrefix: '' }
+      );
+      const schemas = Object.fromEntries(
+        (routes[0].root.parameters as any[])
+          .filter((param) => param.in !== 'body')
+          .map((param) => [param.name, param.schema])
+      );
+
+      expect(schemas.level).toEqual({ type: 'integer', enum: [1, 2, 3] });
+      expect(schemas.page).toEqual({ type: 'integer', enum: [1, 2, 3] });
+      expect(schemas.pages).toEqual({
+        type: 'array',
+        items: { type: 'integer', enum: [1, 2, 3] }
+      });
+      expect(schemas['x-version']).toEqual({ type: 'integer', enum: [1, 2] });
+      expect(
+        (explorer.getSchemas().CreateTicketDto.properties as any).priorities
+      ).toEqual({
+        type: 'array',
+        items: { type: 'integer', enum: [1, 2, 3] }
+      });
+      expect(
+        (explorer.getSchemas().CreateTicketDto.properties as any).levels
+      ).toEqual({
+        type: 'array',
+        items: { type: 'integer', enum: [1, 2] }
+      });
+    });
   });
 
   describe('when headers are defined', () => {
@@ -1985,6 +2075,156 @@ describe('SwaggerExplorer', () => {
       );
 
       expect(explorer.getSchemas()).toEqual({});
+    });
+
+    it('should document a built-in callback request body type inline', () => {
+      @Controller('orders')
+      class OrdersController {
+        @ApiCallbacks(
+          {
+            name: 'orderCreated',
+            callbackUrl: '{$request.body#/callbackUrl}',
+            method: 'post',
+            requestBody: { type: String },
+            expectedResponse: { status: 200 }
+          },
+          {
+            name: 'ordersCreated',
+            callbackUrl: '{$request.body#/callbackUrl}',
+            method: 'post',
+            requestBody: { type: [String] },
+            expectedResponse: { status: 200 }
+          },
+          {
+            name: 'orderDue',
+            callbackUrl: '{$request.body#/callbackUrl}',
+            method: 'post',
+            requestBody: { type: Date },
+            expectedResponse: { status: 200 }
+          },
+          {
+            name: 'orderEvent',
+            callbackUrl: '{$request.body#/callbackUrl}',
+            method: 'post',
+            requestBody: { type: 'OrderEvent' },
+            expectedResponse: { status: 200 }
+          },
+          {
+            name: 'orderEvents',
+            callbackUrl: '{$request.body#/callbackUrl}',
+            method: 'post',
+            requestBody: { type: [OrderEvent] },
+            expectedResponse: { status: 200 }
+          }
+        )
+        @Post()
+        create() {}
+      }
+
+      const routes = new SwaggerExplorer(schemaObjectFactory).exploreController(
+        {
+          instance: new OrdersController(),
+          metatype: OrdersController
+        } as InstanceWrapper<OrdersController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      const callback = (schema: SchemaObject | ReferenceObject) => ({
+        '{$request.body#/callbackUrl}': {
+          post: {
+            requestBody: {
+              required: true,
+              content: { 'application/json': { schema } }
+            },
+            responses: {
+              200: {
+                description:
+                  'Your server returns this code if it accepts the callback'
+              }
+            }
+          }
+        }
+      });
+
+      expect(routes[0].callbacks).toEqual({
+        orderCreated: callback({ type: 'string' }),
+        ordersCreated: callback({
+          type: 'array',
+          items: { type: 'string' }
+        }),
+        orderDue: callback({ type: 'string', format: 'date-time' }),
+        orderEvent: callback({ $ref: '#/components/schemas/OrderEvent' }),
+        orderEvents: callback({
+          type: 'array',
+          items: { $ref: '#/components/schemas/OrderEvent' }
+        })
+      });
+    });
+
+    it('should explore class-level callbacks and merge with method-level callbacks', () => {
+      class ClassCallbackEvent {
+        @ApiProperty()
+        id: string;
+      }
+
+      class MethodCallbackEvent {
+        @ApiProperty()
+        status: string;
+      }
+
+      @ApiCallbacks({
+        name: 'orderUpdated',
+        callbackUrl: '{$request.body#/callbackUrl}',
+        method: 'post',
+        requestBody: { type: ClassCallbackEvent },
+        expectedResponse: { status: 200 }
+      })
+      @Controller('orders')
+      class OrdersController {
+        @Get()
+        findAll() {}
+
+        @ApiCallbacks({
+          name: 'orderCreated',
+          callbackUrl: '{$request.body#/createdUrl}',
+          method: 'post',
+          requestBody: { type: MethodCallbackEvent },
+          expectedResponse: { status: 201 }
+        })
+        @Post()
+        create() {}
+      }
+
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new OrdersController(),
+          metatype: OrdersController
+        } as InstanceWrapper<OrdersController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      expect(explorer.getSchemas().ClassCallbackEvent).toEqual({
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id']
+      });
+      expect(explorer.getSchemas().MethodCallbackEvent).toEqual({
+        type: 'object',
+        properties: { status: { type: 'string' } },
+        required: ['status']
+      });
+
+      const getRoute = routes.find((r) => r.root.method === 'get');
+      const postRoute = routes.find((r) => r.root.method === 'post');
+
+      expect(Object.keys(getRoute.callbacks)).toEqual(['orderUpdated']);
+      expect(Object.keys(postRoute.callbacks).sort()).toEqual([
+        'orderCreated',
+        'orderUpdated'
+      ]);
     });
   });
 
@@ -3133,6 +3373,152 @@ describe('SwaggerExplorer', () => {
         ).map((link) => link.operationId)
       ).toEqual(['OwnerController_getOwner_1', 'OwnerController_getPets_2']);
     });
+
+    it('should not link from a field hidden with @ApiHideProperty', () => {
+      class Account {
+        @ApiProperty()
+        id: string;
+
+        @ApiProperty()
+        customerId: string;
+
+        @ApiProperty({ name: 'tax_id' })
+        taxId: string;
+
+        // not documented, still a valid source for a link
+        ownerId: string;
+      }
+
+      class PublicAccount extends Account {
+        @ApiHideProperty()
+        declare customerId: string;
+
+        @ApiHideProperty()
+        declare taxId: string;
+      }
+
+      class RestoredAccount extends PublicAccount {
+        @ApiProperty()
+        declare customerId: string;
+
+        @ApiProperty()
+        declare taxId: string;
+      }
+
+      @Controller('accounts')
+      class AccountController {
+        @Get(':id')
+        @ApiOkResponse({ type: Account })
+        getAccount(@Param('id') id: string) {}
+
+        @Get('public/:id')
+        @ApiOkResponse({ type: PublicAccount })
+        getPublicAccount(@Param('id') id: string) {}
+
+        @Get('restored/:id')
+        @ApiOkResponse({ type: RestoredAccount })
+        getRestoredAccount(@Param('id') id: string) {}
+
+        @Get('invoices/:customer')
+        @ApiLink({
+          from: Account,
+          fromField: 'customerId',
+          routeParam: 'customer'
+        })
+        getInvoices(@Param('customer') customer: string) {}
+
+        @Get('returns/:tax')
+        @ApiLink({ from: Account, fromField: 'tax_id', routeParam: 'tax' })
+        getTaxReturns(@Param('tax') tax: string) {}
+
+        @Get('owners/:owner')
+        @ApiLink({ from: Account, fromField: 'ownerId', routeParam: 'owner' })
+        getOwner(@Param('owner') owner: string) {}
+      }
+
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new AccountController(),
+          metatype: AccountController
+        } as InstanceWrapper<AccountController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      const ownerLink = {
+        AccountController_getOwner_from_ownerId: {
+          operationId: 'AccountController_getOwner',
+          parameters: { owner: '$response.body#/ownerId' }
+        }
+      };
+      const allLinks = {
+        AccountController_getInvoices_from_customerId: {
+          operationId: 'AccountController_getInvoices',
+          parameters: { customer: '$response.body#/customerId' }
+        },
+        AccountController_getTaxReturns_from_tax_id: {
+          operationId: 'AccountController_getTaxReturns',
+          parameters: { tax: '$response.body#/tax_id' }
+        },
+        ...ownerLink
+      };
+
+      expect((routes[0].responses['200'] as ResponseObject).links).toEqual(
+        allLinks
+      );
+      expect((routes[1].responses['200'] as ResponseObject).links).toEqual(
+        ownerLink
+      );
+      expect((routes[2].responses['200'] as ResponseObject).links).toEqual(
+        allLinks
+      );
+    });
+
+    it('should add links to controller-level and global responses', () => {
+      class User {
+        @ApiProperty()
+        id: string;
+      }
+
+      @Controller({ path: 'users', version: '1' })
+      @ApiResponse({ status: 202, type: User })
+      class UserController {
+        @Get(':id')
+        getUser(@Param('id') id: string) {}
+
+        @Get(':userId/posts')
+        @ApiLink({ from: User, routeParam: 'userId' })
+        getPosts(@Param('userId') userId: string) {}
+      }
+
+      const config = new ApplicationConfig();
+      config.enableVersioning({ type: VersioningType.URI });
+      const explorer = new SwaggerExplorer(schemaObjectFactory, {
+        globalResponses: { 203: { description: '', type: User } }
+      });
+      const routes = explorer.exploreController(
+        {
+          instance: new UserController(),
+          metatype: UserController
+        } as InstanceWrapper<UserController>,
+        config,
+        { modulePath: 'path' }
+      );
+
+      const links = {
+        UserController_getPosts_from_id: {
+          operationId: 'UserController_getPosts_v1',
+          parameters: { userId: '$response.body#/id' }
+        }
+      };
+      expect((routes[0].responses['202'] as ResponseObject).links).toEqual(
+        links
+      );
+      expect((routes[0].responses['203'] as ResponseObject).links).toEqual(
+        links
+      );
+    });
   });
 
   describe('when params are defined', () => {
@@ -3341,6 +3727,308 @@ describe('SwaggerExplorer', () => {
         }
       ]);
     });
+
+    it('should document the param the same way on own and inherited routes', () => {
+      @ApiQuery({
+        name: 'lang',
+        type: String,
+        required: true,
+        description: 'base'
+      })
+      abstract class BaseController {
+        @Get()
+        findAll() {
+          return [];
+        }
+      }
+
+      @ApiQuery({
+        name: 'lang',
+        type: String,
+        required: false,
+        description: 'subclass'
+      })
+      @Controller('items')
+      class ItemsController extends BaseController {
+        @Get('v2')
+        findAllV2() {
+          return [];
+        }
+      }
+
+      const routes = explore(ItemsController);
+      const parametersAt = (path: string) =>
+        routes.find((route) => route.root.path === path).root.parameters;
+      const overriddenParam = {
+        name: 'lang',
+        in: 'query',
+        required: false,
+        description: 'subclass',
+        schema: { type: 'string' }
+      };
+
+      expect(parametersAt('/items')).toEqual([overriddenParam]);
+      expect(parametersAt('/items/v2')).toEqual([overriddenParam]);
+    });
+
+    it('should use an intermediate redeclaration when the subclass has none', () => {
+      @ApiQuery({
+        name: 'lang',
+        type: String,
+        required: true,
+        description: 'base'
+      })
+      abstract class BaseController {
+        @Get()
+        findAll() {
+          return [];
+        }
+      }
+
+      @ApiQuery({
+        name: 'lang',
+        type: String,
+        required: false,
+        description: 'middle'
+      })
+      abstract class MiddleController extends BaseController {}
+
+      @Controller('items')
+      class ItemsController extends MiddleController {
+        @Get('v2')
+        findAllV2() {
+          return [];
+        }
+      }
+
+      const routes = explore(ItemsController);
+      const parametersAt = (path: string) =>
+        routes.find((route) => route.root.path === path).root.parameters;
+      const middleParam = {
+        name: 'lang',
+        in: 'query',
+        required: false,
+        description: 'middle',
+        schema: { type: 'string' }
+      };
+
+      expect(parametersAt('/items')).toEqual([middleParam]);
+      expect(parametersAt('/items/v2')).toEqual([middleParam]);
+    });
+
+    it('should keep both params when the subclass redeclares the name elsewhere', () => {
+      @ApiQuery({ name: 'lang', type: String })
+      abstract class BaseController {
+        @Get()
+        findAll() {
+          return [];
+        }
+      }
+
+      @ApiParam({ name: 'lang', type: Number })
+      @Controller(':lang/items')
+      class ItemsController extends BaseController {}
+
+      expect(explore(ItemsController)[0].root.parameters).toEqual([
+        {
+          name: 'lang',
+          in: 'query',
+          required: true,
+          schema: { type: 'string' }
+        },
+        {
+          name: 'lang',
+          in: 'path',
+          required: true,
+          schema: { type: 'number' }
+        }
+      ]);
+    });
+
+    it('should keep the base class-level params the subclass does not redeclare', () => {
+      @ApiParam({ name: 'tenantId', type: String })
+      @ApiQuery({ name: 'lang', type: String, description: 'base' })
+      abstract class BaseController {
+        @Get(':id')
+        findOne(@Param('id') id: string) {
+          return id;
+        }
+      }
+
+      @ApiQuery({ name: 'lang', type: String, description: 'subclass' })
+      @Controller(':tenantId/items')
+      class ItemsController extends BaseController {}
+
+      expect(explore(ItemsController)[0].root.parameters).toEqual([
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: { type: 'string' }
+        },
+        {
+          name: 'tenantId',
+          in: 'path',
+          required: true,
+          schema: { type: 'string' }
+        },
+        {
+          name: 'lang',
+          in: 'query',
+          required: true,
+          description: 'subclass',
+          schema: { type: 'string' }
+        }
+      ]);
+    });
+
+    it("should keep a base method's own param over the subclass's class-level one", () => {
+      abstract class BaseController {
+        @ApiQuery({
+          name: 'lang',
+          type: String,
+          required: true,
+          description: 'base method'
+        })
+        @Get()
+        findAll() {
+          return [];
+        }
+      }
+
+      @ApiQuery({
+        name: 'lang',
+        type: String,
+        required: false,
+        description: 'subclass'
+      })
+      @Controller('items')
+      class ItemsController extends BaseController {}
+
+      expect(explore(ItemsController)[0].root.parameters).toEqual([
+        {
+          name: 'lang',
+          in: 'query',
+          required: true,
+          description: 'base method',
+          schema: { type: 'string' }
+        }
+      ]);
+    });
+
+    it('should not change the precedence of two params declared on one class', () => {
+      @ApiQuery({ name: 'lang', type: String, description: 'first' })
+      @ApiQuery({ name: 'lang', type: String, description: 'second' })
+      abstract class BaseController {
+        @Get()
+        findAll() {
+          return [];
+        }
+      }
+
+      @Controller('items')
+      class ItemsController extends BaseController {}
+
+      expect(explore(ItemsController)[0].root.parameters).toEqual([
+        {
+          name: 'lang',
+          in: 'query',
+          required: true,
+          description: 'second',
+          schema: { type: 'string' }
+        }
+      ]);
+    });
+  });
+
+  describe('when a controller re-declares a class-level header of its base', () => {
+    const explore = (controller: Type<unknown>) =>
+      new SwaggerExplorer(schemaObjectFactory).exploreController(
+        {
+          instance: new (controller as any)(),
+          metatype: controller
+        } as InstanceWrapper<any>,
+        new ApplicationConfig(),
+        {}
+      );
+
+    @ApiHeader({ name: 'X-Trace' })
+    @ApiHeader({ name: 'X-Scope', enum: ['internal'], description: 'base' })
+    @Controller('admin/items')
+    class AdminItemsController {
+      @Get()
+      findAll() {
+        return [];
+      }
+
+      @ApiHeader({ name: 'X-Scope', description: 'method' })
+      @Get('search')
+      search() {
+        return [];
+      }
+    }
+
+    @ApiHeader({ name: 'x-scope', enum: ['public'], description: 'subclass' })
+    @Controller('items')
+    class ItemsController extends AdminItemsController {
+      @Get('featured')
+      featured() {
+        return [];
+      }
+    }
+
+    const parametersAt = (controller: Type<unknown>, path: string) =>
+      explore(controller).find((route) => route.root.path === path).root
+        .parameters;
+    const trace = {
+      name: 'X-Trace',
+      in: 'header',
+      schema: { type: 'string' }
+    };
+    const scopeOf = (name: string, value: string, description: string) => ({
+      name,
+      in: 'header',
+      description,
+      schema: { type: 'string', enum: [value] }
+    });
+
+    it('should document the header once, with its own values, on inherited and own routes', () => {
+      const expected = [trace, scopeOf('x-scope', 'public', 'subclass')];
+
+      expect(parametersAt(ItemsController, '/items')).toEqual(expected);
+      expect(parametersAt(ItemsController, '/items/featured')).toEqual(
+        expected
+      );
+    });
+
+    it('should still let a method-level header win', () => {
+      expect(parametersAt(ItemsController, '/items/search')).toEqual([
+        trace,
+        {
+          name: 'X-Scope',
+          in: 'header',
+          description: 'method',
+          schema: { type: 'string', enum: ['public'] }
+        }
+      ]);
+    });
+
+    it('should pass the re-declared header on to its subclasses', () => {
+      @Controller('archived-items')
+      class ArchivedItemsController extends ItemsController {}
+
+      expect(parametersAt(ArchivedItemsController, '/archived-items')).toEqual([
+        trace,
+        scopeOf('x-scope', 'public', 'subclass')
+      ]);
+    });
+
+    it('should not change the headers of the base', () => {
+      expect(parametersAt(AdminItemsController, '/admin/items')).toEqual([
+        scopeOf('X-Scope', 'internal', 'base'),
+        trace
+      ]);
+    });
   });
 
   describe('when a controller with a class-level extension inherits its routes', () => {
@@ -3419,6 +4107,82 @@ describe('SwaggerExplorer', () => {
       const routes = explore(ItemsController);
       expect(routes[0].root['x-tenant']).toBe(false);
       expect(routes[1].root['x-tenant']).toBe(true);
+    });
+
+    describe('and the subclass declares the extension of its base again', () => {
+      @ApiExtension('x-tenant', 'base')
+      @ApiExtension('x-region', 'eu')
+      @Controller('base')
+      class TenantBaseController {
+        @Get(':id')
+        findOne(@Param('id') id: string) {
+          return id;
+        }
+
+        @Get('stats')
+        @ApiExtension('x-tenant', 'method')
+        stats() {
+          return {};
+        }
+      }
+
+      @ApiExtension('x-tenant', 'subclass')
+      @Controller('items')
+      class ItemsController extends TenantBaseController {
+        @Get()
+        findAll() {
+          return [];
+        }
+
+        @Post()
+        @ApiExtension('x-tenant', 'own-method')
+        create() {
+          return {};
+        }
+      }
+
+      const byOperationId = (controller: Type<unknown>) =>
+        Object.fromEntries(
+          explore(controller).map((route) => [
+            route.root.operationId,
+            route.root
+          ])
+        );
+
+      it("should use the subclass's value on the inherited routes", () => {
+        const routes = byOperationId(ItemsController);
+        expect(routes['ItemsController_findOne']['x-tenant']).toBe('subclass');
+      });
+
+      it("should use the subclass's value on its own routes", () => {
+        const routes = byOperationId(ItemsController);
+        expect(routes['ItemsController_findAll']['x-tenant']).toBe('subclass');
+      });
+
+      it('should keep the method-level values over the class-level ones', () => {
+        const routes = byOperationId(ItemsController);
+        expect(routes['ItemsController_stats']['x-tenant']).toBe('method');
+        expect(routes['ItemsController_create']['x-tenant']).toBe('own-method');
+      });
+
+      it('should keep the base extensions the subclass does not declare', () => {
+        const routes = byOperationId(ItemsController);
+        for (const route of Object.values(routes)) {
+          expect(route['x-region']).toBe('eu');
+        }
+      });
+
+      it('should leave the base controller explored on its own unchanged', () => {
+        const routes = byOperationId(TenantBaseController);
+        expect(routes['TenantBaseController_findOne']).toMatchObject({
+          'x-tenant': 'base',
+          'x-region': 'eu'
+        });
+        expect(routes['TenantBaseController_stats']).toMatchObject({
+          'x-tenant': 'method',
+          'x-region': 'eu'
+        });
+      });
     });
   });
 
@@ -3727,6 +4491,45 @@ describe('SwaggerExplorer', () => {
     });
   });
 
+  describe('when primitive type name bodies are used', () => {
+    class FooController {
+      @Post('/string')
+      @ApiBody({ type: 'string' })
+      string(@Body() body: string) {}
+
+      @Post('/integers')
+      @ApiBody({ type: 'integer', isArray: true })
+      integers(@Body() body: number[]) {}
+
+      @Post('/objects')
+      @ApiBody({ type: 'object' })
+      objects(@Body() body: object) {}
+    }
+
+    it('should map primitive type name bodies to scalar schemas', () => {
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new FooController(),
+          metatype: FooController
+        } as InstanceWrapper<FooController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      const bodySchema = (index: number) =>
+        (routes[index].root.requestBody as any).content['application/json']
+          .schema;
+      expect(bodySchema(0)).toEqual({ type: 'string' });
+      expect(bodySchema(1)).toEqual({
+        type: 'array',
+        items: { type: 'integer' }
+      });
+      expect(bodySchema(2)).toEqual({ type: 'object' });
+      expect(explorer.getSchemas()).toEqual({});
+    });
+  });
+
   describe('when global responses defined', () => {
     @Controller('')
     @ApiResponse({
@@ -3778,6 +4581,71 @@ describe('SwaggerExplorer', () => {
       expect(
         (routes[0].responses['403'] as ResponseObject).description
       ).toEqual('403 - global error response');
+    });
+  });
+
+  describe('when a route has no response decorators', () => {
+    class UserDto {
+      @ApiProperty()
+      name: string;
+    }
+
+    const userResponse = {
+      description: 'The user',
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/UserDto' }
+        }
+      }
+    };
+
+    it('should keep the controller success response', () => {
+      @Controller('users')
+      @ApiOkResponse({ type: UserDto, description: 'The user' })
+      class UsersController {
+        @Get()
+        find(): Promise<any> {
+          return Promise.resolve({});
+        }
+      }
+
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new UsersController(),
+          metatype: UsersController
+        } as InstanceWrapper<UsersController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      expect(routes[0].responses).toEqual({ '200': userResponse });
+    });
+
+    it('should keep the global success response', () => {
+      @Controller('users')
+      class UsersController {
+        @Get()
+        find(): Promise<any> {
+          return Promise.resolve({});
+        }
+      }
+
+      const explorer = new SwaggerExplorer(schemaObjectFactory, {
+        globalResponses: {
+          200: { type: UserDto, description: 'The user' }
+        }
+      });
+      const routes = explorer.exploreController(
+        {
+          instance: new UsersController(),
+          metatype: UsersController
+        } as InstanceWrapper<UsersController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      expect(routes[0].responses).toEqual({ '200': userResponse });
     });
   });
 
@@ -4341,6 +5209,31 @@ describe('SwaggerExplorer', () => {
     });
   });
 
+  describe('when a tag is on both the controller and the method', () => {
+    @ApiTags('cats')
+    @Controller('cats')
+    class CatsController {
+      @ApiTags('cats', 'admin')
+      @Get()
+      findAll() {}
+    }
+
+    it('should list the tag once', () => {
+      const [route] = new SwaggerExplorer(
+        schemaObjectFactory
+      ).exploreController(
+        {
+          instance: new CatsController(),
+          metatype: CatsController
+        } as InstanceWrapper<CatsController>,
+        new ApplicationConfig(),
+        {}
+      );
+
+      expect(route.tags).toEqual(['cats', 'admin']);
+    });
+  });
+
   describe('when controller-level metadata is shared by several operations', () => {
     @ApiBearerAuth()
     @ApiTags('foos')
@@ -4653,6 +5546,59 @@ describe('SwaggerExplorer', () => {
         in: 'header',
         description: 'tenant'
       });
+    });
+  });
+
+  describe('when an @ApiHeader() decorator is reused by several handlers', () => {
+    const explore = (controller: Type<unknown>) =>
+      new SwaggerExplorer(schemaObjectFactory).exploreController(
+        {
+          instance: new (controller as any)(),
+          metatype: controller
+        } as InstanceWrapper<any>,
+        new ApplicationConfig(),
+        {}
+      );
+
+    it('should not carry the required keys of a @Headers() DTO over to other handlers reusing the same @ApiHeader()', () => {
+      const ApiContextHeader = ApiHeader({
+        name: 'x-context',
+        schema: { type: 'object' }
+      });
+
+      class ContextHeaders {
+        @ApiProperty({
+          type: 'object',
+          properties: { tenant: { type: 'string' } },
+          required: ['tenant']
+        })
+        'x-context': Record<string, string>;
+      }
+
+      @Controller('foos')
+      class FooController {
+        @ApiContextHeader
+        @Get()
+        find(@Headers() headers: ContextHeaders) {
+          return headers;
+        }
+      }
+
+      @Controller('bars')
+      class BarController {
+        @ApiContextHeader
+        @Get()
+        find() {}
+      }
+
+      const [fooParameter] = explore(FooController)[0].root.parameters;
+      const [barParameter] = explore(BarController)[0].root.parameters;
+
+      expect(fooParameter.schema).toEqual({
+        type: 'object',
+        required: ['tenant']
+      });
+      expect(barParameter.schema).toEqual({ type: 'object' });
     });
   });
 });
