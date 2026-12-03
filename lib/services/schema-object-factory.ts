@@ -642,7 +642,7 @@ export class SchemaObjectFactory {
 
     const newSchema =
       param.isArray || param.schema?.['items']
-        ? { type: 'array', items: { $ref } }
+        ? { ...param.schema, type: 'array', items: { $ref } }
         : { $ref };
 
     return omit({ ...param, schema: newSchema }, [
