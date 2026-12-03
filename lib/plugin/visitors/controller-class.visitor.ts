@@ -914,10 +914,20 @@ export class ControllerClassVisitor extends AbstractFileVisitor {
     const [firstArg] = getDecoratorArguments(decorator);
     if (!firstArg || !ts.isObjectLiteralExpression(firstArg)) return true;
     const statusProp = firstArg.properties.find(
-      (p): p is ts.PropertyAssignment =>
-        ts.isPropertyAssignment(p) &&
-        ts.isIdentifier(p.name) &&
-        p.name.text === 'status'
+      (p): p is ts.PropertyAssignment => {
+        if (!ts.isPropertyAssignment(p)) return false;
+        const { name } = p;
+        if (ts.isComputedPropertyName(name)) {
+          return (
+            ts.isStringLiteralLike(name.expression) &&
+            name.expression.text === 'status'
+          );
+        }
+        return (
+          (ts.isIdentifier(name) || ts.isStringLiteral(name)) &&
+          name.text === 'status'
+        );
+      }
     );
     if (!statusProp) return true;
     const init = statusProp.initializer;
