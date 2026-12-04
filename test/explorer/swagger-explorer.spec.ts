@@ -3312,6 +3312,53 @@ describe('SwaggerExplorer', () => {
       });
     });
 
+    it('should use serialized property names in response link pointers', () => {
+      class Document {
+        @ApiProperty({ name: 'parent_id', link: () => Document })
+        parentId: string;
+
+        @ApiProperty({ name: 'external/id~ref', link: () => Document })
+        externalId: string;
+      }
+
+      @Controller('documents')
+      class DocumentController {
+        @ApiDefaultGetter(Document, 'id')
+        @Get(':id')
+        @ApiOkResponse({ type: Document })
+        getDocument() {}
+
+        @ApiLink({
+          from: Document,
+          fromField: 'address/zip',
+          routeParam: 'zip'
+        })
+        @Get('by-zip/:zip')
+        findByZip() {}
+      }
+
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new DocumentController(),
+          metatype: DocumentController
+        } as InstanceWrapper<DocumentController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      const links = (routes[0].responses['200'] as ResponseObject).links;
+      expect(
+        links.DocumentController_getDocument_from_parentId.parameters
+      ).toEqual({ id: '$response.body#/parent_id' });
+      expect(
+        links.DocumentController_getDocument_from_externalId.parameters
+      ).toEqual({ id: '$response.body#/external~1id~0ref' });
+      expect(
+        links['DocumentController_findByZip_from_address/zip'].parameters
+      ).toEqual({ zip: '$response.body#/address/zip' });
+    });
+
     it('should link to the operation ID of a versioned route', () => {
       class Owner {
         @ApiProperty()

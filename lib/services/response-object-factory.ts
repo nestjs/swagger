@@ -127,7 +127,8 @@ export class ResponseObjectFactory {
         controllerPrototype: { constructor: Function },
         method: Function,
         parameter: string,
-        field: string
+        field: string,
+        pointer = field
       ) => {
         if (!factories) {
           return;
@@ -154,7 +155,7 @@ export class ResponseObjectFactory {
               )
             ),
           parameters: {
-            [parameter]: `$response.body#/${field}`
+            [parameter]: `$response.body#/${pointer}`
           }
         };
       };
@@ -189,7 +190,9 @@ export class ResponseObjectFactory {
           prototype: controllerPrototype
         } = linkedGetterInfo;
 
-        generateLink(controllerPrototype, getter, parameter, key);
+        const name = metadata.name || key;
+        const pointer = name.replace(/~/g, '~0').replace(/\//g, '~1');
+        generateLink(controllerPrototype, getter, parameter, key, pointer);
       }
 
       // links defind by @ApiLink
