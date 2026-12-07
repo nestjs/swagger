@@ -81,6 +81,10 @@ import {
   readonlyArrayDtoText,
   readonlyArrayDtoTextTranspiled
 } from './fixtures/readonly-array.dto';
+import {
+  inlineObjectArrayDtoText,
+  inlineObjectArrayDtoTextTranspiled
+} from './fixtures/inline-object-array.dto';
 
 describe('API model properties', () => {
   it.each(['true', 'false'])(
@@ -705,6 +709,33 @@ describe('API model properties', () => {
       }
     });
     expect(result.outputText).toEqual(readonlyArrayDtoTextTranspiled);
+  });
+
+  it('should type inline object arrays written with Array or readonly', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'inline-object-array.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(inlineObjectArrayDtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [
+          before(
+            { introspectComments: true, classValidatorShim: true },
+            fakeProgram
+          )
+        ]
+      }
+    });
+    expect(result.outputText).toEqual(inlineObjectArrayDtoTextTranspiled);
   });
 
   it('should remove properties from metadata when properties removed from dto', () => {
