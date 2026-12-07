@@ -8,6 +8,21 @@ type UnknownRecord = Record<string, any>;
 
 const COMBINATOR_KEYS = ['allOf', 'oneOf', 'anyOf'] as const;
 
+/** Keywords that describe a schema without constraining the value. */
+const ANNOTATION_KEYS = new Set([
+  'title',
+  'description',
+  'default',
+  'example',
+  'examples',
+  'deprecated',
+  'readOnly',
+  'writeOnly',
+  'externalDocs',
+  'xml',
+  '$comment'
+]);
+
 const EXCLUSIVE_BOUND_KEYS = [
   ['exclusiveMinimum', 'minimum'],
   ['exclusiveMaximum', 'maximum']
@@ -158,14 +173,32 @@ function extractInnerSchema(
       delete schema.type;
     }
 
-    if (!('$ref' in inner) && combinator === 'allOf' && members.length === 1) {
+    const assertionKeys = Object.keys(schema).filter(isAssertionKey);
+    if (
+      !('$ref' in inner) &&
+      combinator === 'allOf' &&
+      members.length === 1 &&
+      isObject(members[0]) &&
+      !assertionKeys.some((key) => key in members[0])
+    ) {
       Object.assign(inner, members[0]);
     } else {
       inner[combinator] = members;
     }
   }
 
+  // Only annotations may stay next to the union: an assertion left there
+  // (`type`, `minLength`, `discriminator`, …) would also apply to null.
+  for (const key of Object.keys(schema).filter(isAssertionKey)) {
+    inner[key] = schema[key];
+    delete schema[key];
+  }
+
   return inner as SchemaObject | ReferenceObject;
+}
+
+function isAssertionKey(key: string): boolean {
+  return !ANNOTATION_KEYS.has(key) && !key.startsWith('x-');
 }
 
 function isObject(value: unknown): value is UnknownRecord {
