@@ -3011,6 +3011,13 @@ describe('SchemaObjectFactory', () => {
 
         @ApiProperty({ enum: Color, enumName: 'Color', type: String })
         color: Color;
+
+        @ApiProperty({
+          enum: () => Priority,
+          enumName: 'Priority',
+          type: Number
+        })
+        lazyPriority: Priority;
       }
 
       const schemas: Record<string, SchemasObject> = {};
@@ -3025,6 +3032,9 @@ describe('SchemaObjectFactory', () => {
       });
       expect(props?.color).toEqual({
         allOf: [{ $ref: '#/components/schemas/Color' }]
+      });
+      expect(props?.lazyPriority).toEqual({
+        allOf: [{ $ref: '#/components/schemas/Priority' }]
       });
       expect(schemas.Priority).toEqual({ type: 'number', enum: [1, 2] });
       expect(schemas.Color).toEqual({ type: 'string', enum: ['red', 'blue'] });
