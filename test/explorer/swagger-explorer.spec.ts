@@ -4233,6 +4233,114 @@ describe('SwaggerExplorer', () => {
     });
   });
 
+  describe('when a controller re-declares a class-level response of its base', () => {
+    const explore = (controller: Type<unknown>) =>
+      new SwaggerExplorer(schemaObjectFactory).exploreController(
+        {
+          instance: new (controller as any)(),
+          metatype: controller
+        } as InstanceWrapper<any>,
+        new ApplicationConfig(),
+        {}
+      );
+
+    class ErrorDto {
+      @ApiProperty()
+      message: string;
+    }
+
+    class ItemErrorDto {
+      @ApiProperty()
+      code: number;
+    }
+
+    @ApiNotFoundResponse({
+      type: ErrorDto,
+      description: 'Not found',
+      example: { message: 'nope' }
+    })
+    @ApiBadRequestResponse({ description: 'Bad request' })
+    @Controller('admin/items')
+    class AdminItemsController {
+      @Get()
+      findAll() {
+        return [];
+      }
+    }
+
+    @ApiNotFoundResponse({
+      type: ItemErrorDto,
+      description: 'Item not found',
+      examples: { missing: { summary: 'Missing', value: { code: 404 } } }
+    })
+    @Controller('items')
+    class ItemsController extends AdminItemsController {
+      @Get('featured')
+      featured() {
+        return [];
+      }
+    }
+
+    const responsesAt = (controller: Type<unknown>, path: string) =>
+      explore(controller).find((route) => route.root.path === path).responses;
+
+    it("should use the subclass's response on inherited and own routes", () => {
+      const expected = {
+        description: 'Item not found',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ItemErrorDto' },
+            examples: {
+              missing: { summary: 'Missing', value: { code: 404 } }
+            }
+          }
+        }
+      };
+
+      expect(responsesAt(ItemsController, '/items')['404']).toEqual(expected);
+      expect(responsesAt(ItemsController, '/items/featured')['404']).toEqual(
+        expected
+      );
+      expect(responsesAt(ItemsController, '/items')['400']).toEqual({
+        description: 'Bad request'
+      });
+    });
+
+    it('should not change the responses of the base', () => {
+      expect(responsesAt(AdminItemsController, '/admin/items')['404']).toEqual({
+        description: 'Not found',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorDto' },
+            example: { message: 'nope' }
+          }
+        }
+      });
+    });
+
+    it('should replace the inherited response when the subclass declares other statuses too', () => {
+      @ApiNotFoundResponse({ description: 'Archive not found' })
+      @ApiOkResponse({ description: 'Archived items' })
+      @Controller('archived-items')
+      class ArchivedItemsController extends AdminItemsController {}
+
+      const responses = responsesAt(ArchivedItemsController, '/archived-items');
+      expect(responses['404']).toEqual({ description: 'Archive not found' });
+      expect(responses['400']).toEqual({ description: 'Bad request' });
+    });
+
+    it('should still merge two responses for one status declared on the subclass', () => {
+      @ApiNotFoundResponse({ description: 'Or removed' })
+      @ApiNotFoundResponse({ description: 'Item not found' })
+      @Controller('legacy-items')
+      class LegacyItemsController extends AdminItemsController {}
+
+      expect(
+        responsesAt(LegacyItemsController, '/legacy-items')['404']
+      ).toEqual({ description: 'Item not found\n\nOr removed' });
+    });
+  });
+
   describe('when a query DTO is built from a response DTO', () => {
     class UserDto {
       @ApiResponseProperty({ format: 'uuid' })

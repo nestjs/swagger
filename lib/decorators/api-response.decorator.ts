@@ -102,11 +102,20 @@ export function ApiResponse(
     if (responses && !overrideExisting) {
       return descriptor;
     }
+    const existing = responses?.[statusKey];
+    // getMetadata also returns the base's entry, which a subclass replaces
+    const inherited = Reflect.getMetadata(
+      DECORATORS.API_RESPONSE,
+      Object.getPrototypeOf(target)
+    )?.[statusKey];
     Reflect.defineMetadata(
       DECORATORS.API_RESPONSE,
       {
         ...responses,
-        [statusKey]: mergeResponseEntry(responses?.[statusKey], incomingEntry)
+        [statusKey]: mergeResponseEntry(
+          existing === inherited ? undefined : existing,
+          incomingEntry
+        )
       },
       target
     );
