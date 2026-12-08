@@ -92,6 +92,13 @@ export function createApiPropertyDecorator(
     options.enum = enumValues;
     if (!options.type) {
       options.type = getEnumType(enumValues);
+    } else if (
+      options.type === String ||
+      options.type === Number ||
+      options.type === Boolean
+    ) {
+      // The schema factory only reads `enumName` for a type given by name.
+      options.type = options.type.name.toLowerCase();
     }
   }
 

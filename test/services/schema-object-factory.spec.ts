@@ -2996,6 +2996,40 @@ describe('SchemaObjectFactory', () => {
       expect(props.code.enum).toEqual([1, 2, 3]);
     });
 
+    it('should reference a named enum when the type is a String or Number constructor', () => {
+      enum Priority {
+        Low = 1,
+        High = 2
+      }
+      enum Color {
+        Red = 'red',
+        Blue = 'blue'
+      }
+      class ConstructorTypeNamedEnumDto {
+        @ApiProperty({ enum: Priority, enumName: 'Priority', type: Number })
+        priority: Priority;
+
+        @ApiProperty({ enum: Color, enumName: 'Color', type: String })
+        color: Color;
+      }
+
+      const schemas: Record<string, SchemasObject> = {};
+      schemaObjectFactory.exploreModelSchema(
+        ConstructorTypeNamedEnumDto,
+        schemas
+      );
+
+      const props = schemas.ConstructorTypeNamedEnumDto.properties;
+      expect(props?.priority).toEqual({
+        allOf: [{ $ref: '#/components/schemas/Priority' }]
+      });
+      expect(props?.color).toEqual({
+        allOf: [{ $ref: '#/components/schemas/Color' }]
+      });
+      expect(schemas.Priority).toEqual({ type: 'number', enum: [1, 2] });
+      expect(schemas.Color).toEqual({ type: 'string', enum: ['red', 'blue'] });
+    });
+
     it('should infer string enum type when plugin metadata falls back to Object', () => {
       class ObjectFallbackMixedEnumDto {
         static _OPENAPI_METADATA_FACTORY() {
