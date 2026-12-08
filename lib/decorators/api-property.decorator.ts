@@ -71,6 +71,16 @@ export function createApiPropertyDecorator(
     isArray
   } as ApiPropertyOptions;
 
+  if (
+    options.enum !== undefined &&
+    (options.type === String ||
+      options.type === Number ||
+      options.type === Boolean)
+  ) {
+    // The schema factory only reads `enumName` for a type given by name.
+    options.type = options.type.name.toLowerCase();
+  }
+
   if (typeof options.enum === 'function') {
     // Called when the document is generated, not now: the values may depend on
     // modules that are not loaded yet when the decorator is evaluated.
