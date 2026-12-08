@@ -6,6 +6,7 @@ import { DECORATORS } from '../constants.js';
 import { getSchemaPath } from '../utils/index.js';
 import { CallBackObject } from '../interfaces/callback-object.interface.js';
 import {
+  CallbackObject,
   ReferenceObject,
   SchemaObject
 } from '../interfaces/open-api-spec.interface.js';
@@ -20,7 +21,7 @@ const mapCallbacksToSwaggerCallbacks = (
   schemas: Record<string, SchemaObject>,
   schemaObjectFactory: SchemaObjectFactory
 ) => {
-  return callbacksData.reduce(
+  return callbacksData.reduce<Record<string, CallbackObject>>(
     (acc, callbackData: CallBackObject<string | Function>) => {
       const {
         name: eventName,
@@ -50,7 +51,9 @@ const mapCallbacksToSwaggerCallbacks = (
       return {
         ...acc,
         [eventName]: {
+          ...acc[eventName],
           [callbackUrl]: {
+            ...acc[eventName]?.[callbackUrl],
             [callbackMethod]: {
               requestBody: {
                 required: true,
