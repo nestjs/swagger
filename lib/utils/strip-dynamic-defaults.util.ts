@@ -1,16 +1,20 @@
+import isPlainObject from 'es-toolkit/compat/isPlainObject';
 import { DenormalizedDoc } from '../interfaces/denormalized-doc.interface.js';
 import { SchemaObject } from '../interfaces/open-api-spec.interface.js';
 
 /**
  * Returns true when a default value is "dynamic" — i.e. it is a runtime
- * object that is not a plain JSON-serialisable literal such as a string,
- * number, boolean, null, a plain object `{}`, or an array.
+ * value such as a Date or class instance. A plain object or array is dynamic
+ * if one of its entries is dynamic.
  *
  * The canonical example is `new Date()` whose ISO string representation
  * changes on every server restart and therefore produces unnecessary git diffs
  * in committed OpenAPI spec files.
  */
-function isDynamicDefault(value: unknown): boolean {
+function isDynamicDefault(
+  value: unknown,
+  visited = new WeakSet<object>()
+): boolean {
   if (
     value === null ||
     value === undefined ||
@@ -20,18 +24,17 @@ function isDynamicDefault(value: unknown): boolean {
   ) {
     return false;
   }
-  if (typeof value === 'function') {
+  if (
+    typeof value !== 'object' ||
+    (!Array.isArray(value) && !isPlainObject(value))
+  ) {
     return true;
   }
-  if (Array.isArray(value)) {
+  if (visited.has(value)) {
     return false;
   }
-  // Plain object literal — safe
-  if (typeof value === 'object' && value.constructor === Object) {
-    return false;
-  }
-  // Anything else (Date, Map, Set, class instances, …) is dynamic
-  return true;
+  visited.add(value);
+  return Object.values(value).some((entry) => isDynamicDefault(entry, visited));
 }
 
 /**

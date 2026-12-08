@@ -75,7 +75,37 @@ describe('SwaggerModule excludeDynamicDefaults', () => {
     findWithHeaders() {}
   }
 
-  @Module({ controllers: [CatsController] })
+  class ReportOptionsDto {
+    @ApiProperty({
+      type: 'object',
+      properties: { since: { type: 'string', format: 'date-time' } },
+      default: { since: date }
+    })
+    window: { since: Date };
+
+    @ApiProperty({
+      type: 'array',
+      items: { type: 'string', format: 'date-time' },
+      default: [date]
+    })
+    checkpoints: Date[];
+
+    @ApiProperty({
+      type: 'object',
+      properties: { zones: { type: 'array', items: { type: 'string' } } },
+      default: { zones: ['UTC'] }
+    })
+    preferences: { zones: string[] };
+  }
+
+  @Controller('reports')
+  class ReportsController {
+    @Post()
+    @ApiBody({ type: ReportOptionsDto })
+    create() {}
+  }
+
+  @Module({ controllers: [CatsController, ReportsController] })
   class AppModule {}
 
   const config = new DocumentBuilder().setTitle('t').setVersion('1').build();
@@ -154,5 +184,31 @@ describe('SwaggerModule excludeDynamicDefaults', () => {
     expect(parameterContentSchemaOf(unfiltered).default).toEqual(date);
 
     await app.close();
+  });
+
+  it('strips dynamic defaults inside objects and arrays but keeps literals', async () => {
+    const app = await NestFactory.create(AppModule, { logger: false });
+    try {
+      await app.init();
+      const configForReport = new DocumentBuilder().build();
+      const filtered = SwaggerModule.createDocument(app, configForReport, {
+        excludeDynamicDefaults: true
+      });
+      const unfiltered = SwaggerModule.createDocument(app, configForReport);
+      const propertiesOf = (document: any) =>
+        document.components.schemas.ReportOptionsDto.properties;
+      const filteredProperties = propertiesOf(filtered);
+      const originalProperties = propertiesOf(unfiltered);
+
+      expect(filteredProperties.window).not.toHaveProperty('default');
+      expect(filteredProperties.checkpoints).not.toHaveProperty('default');
+      expect(filteredProperties.preferences.default).toEqual({
+        zones: ['UTC']
+      });
+      expect(originalProperties.window.default).toEqual({ since: date });
+      expect(originalProperties.checkpoints.default).toEqual([date]);
+    } finally {
+      await app.close();
+    }
   });
 });
