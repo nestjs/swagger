@@ -493,9 +493,10 @@ export class ModelClassVisitor extends AbstractFileVisitor {
 
     if (node) {
       // Array of inline object literal
-      if (ts.isArrayTypeNode(node) && ts.isTypeLiteralNode(node.elementType)) {
+      const elementType = this.getArrayElementTypeNode(node);
+      if (elementType && ts.isTypeLiteralNode(elementType)) {
         const initializer = this.createInitializerForArrayLiteralTypeNode(
-          node,
+          elementType,
           factory,
           typeChecker,
           existingProperties,
@@ -675,15 +676,38 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     return [factory.createPropertyAssignment(key, initializer)];
   }
 
+  /**
+   * Returns the element type of `T[]`, `readonly T[]`, `Array<T>` and `ReadonlyArray<T>`.
+   */
+  private getArrayElementTypeNode(node: ts.TypeNode): ts.TypeNode | undefined {
+    if (
+      ts.isTypeOperatorNode(node) &&
+      node.operator === ts.SyntaxKind.ReadonlyKeyword
+    ) {
+      node = node.type;
+    }
+    if (ts.isArrayTypeNode(node)) {
+      return node.elementType;
+    }
+    if (
+      ts.isTypeReferenceNode(node) &&
+      ts.isIdentifier(node.typeName) &&
+      ['Array', 'ReadonlyArray'].includes(node.typeName.text) &&
+      node.typeArguments?.length === 1
+    ) {
+      return node.typeArguments[0];
+    }
+    return undefined;
+  }
+
   createInitializerForArrayLiteralTypeNode(
-    node: ts.ArrayTypeNode,
+    elementType: ts.TypeLiteralNode,
     factory: ts.NodeFactory,
     typeChecker: ts.TypeChecker,
     existingProperties: ts.NodeArray<ts.PropertyAssignment>,
     hostFilename: string,
     options: PluginOptions
   ) {
-    const elementType = node.elementType as ts.TypeLiteralNode;
     const propertyAssignments = Array.from(elementType.members || []).map(
       (member) => {
         const literalExpr = this.createDecoratorObjectLiteralExpr(
