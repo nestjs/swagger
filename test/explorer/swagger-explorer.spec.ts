@@ -666,6 +666,51 @@ describe('SwaggerExplorer', () => {
         description: 'Foo not found'
       });
     });
+
+    it.each(['4XX', '5XX', '2XX'] as const)(
+      'should classify an explicit %s response range',
+      (status) => {
+        @Controller('foos')
+        class RangeController {
+          @Get()
+          @ApiResponse({ status, description: 'Response range' })
+          find(): Foo {
+            return new Foo();
+          }
+
+          static [METADATA_FACTORY_NAME]() {
+            return { find: { type: Foo } };
+          }
+        }
+
+        const [route] = new SwaggerExplorer(
+          schemaObjectFactory
+        ).exploreController(
+          {
+            instance: new RangeController(),
+            metatype: RangeController
+          } as InstanceWrapper<RangeController>,
+          new ApplicationConfig(),
+          {}
+        );
+
+        expect(route.responses[status]).toEqual({
+          description: 'Response range'
+        });
+        if (status === '2XX') {
+          expect(route.responses['200']).toBeUndefined();
+        } else {
+          expect(route.responses['200']).toEqual({
+            description: '',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Foo' }
+              }
+            }
+          });
+        }
+      }
+    );
   });
 
   describe('when metadata has comments next to an explicit @ApiOperation', () => {
