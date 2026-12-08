@@ -11,6 +11,7 @@ import {
   ReferenceObject,
   SchemaObject
 } from '../interfaces/open-api-spec.interface.js';
+import { convertDraftSchemaToOas30 } from '../utils/draft-schema-to-oas30.util.js';
 
 /**
  * JSON Schema keywords whose value is a map of names to schemas. The map itself
@@ -83,28 +84,51 @@ export class StandardSchemaOpenApiConverter {
     }
 
     let convertedSchema: unknown;
+    let convertedFromDraft = false;
     try {
       convertedSchema = convert({ target: 'openapi-3.0' });
     } catch (error) {
-      // Function-shaped schemas used to be skipped, so one whose vendor can't
-      // produce OpenAPI 3.0 is documented as it was rather than failing the
-      // whole document.
-      if (typeof schema === 'function') {
-        const reason = error instanceof Error ? error.message : String(error);
-        this.logger.warn(
-          `Skipping a "${standard.vendor}" standard schema that could not be converted to OpenAPI 3.0 (${reason}). Pass a "standardSchemaConverter" to SwaggerModule.createDocument() to document it.`
-        );
-        return undefined;
+      convertedSchema = this.convertFromDraft(convert);
+      if (!convertedSchema) {
+        // Function-shaped schemas used to be skipped, so one whose vendor can't
+        // produce OpenAPI 3.0 is documented as it was rather than failing the
+        // whole document.
+        if (typeof schema === 'function') {
+          const reason = error instanceof Error ? error.message : String(error);
+          this.logger.warn(
+            `Skipping a "${standard.vendor}" standard schema that could not be converted to OpenAPI 3.0 (${reason}). Pass a "standardSchemaConverter" to SwaggerModule.createDocument() to document it.`
+          );
+          return undefined;
+        }
+        throw error;
       }
-      throw error;
+      convertedFromDraft = true;
     }
     if (!convertedSchema || typeof convertedSchema !== 'object') {
       return undefined;
     }
 
     return this.normalizeConvertedSchema(
-      convertedSchema as Record<string, unknown>
+      (convertedFromDraft
+        ? convertDraftSchemaToOas30(convertedSchema)
+        : convertedSchema) as Record<string, unknown>
     );
+  }
+
+  private convertFromDraft(
+    convert: (options: { target: string }) => unknown
+  ): Record<string, unknown> | undefined {
+    for (const target of ['draft-2020-12', 'draft-07']) {
+      try {
+        const converted = convert({ target });
+        if (converted && typeof converted === 'object') {
+          return converted as Record<string, unknown>;
+        }
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
   }
 
   private isStandardSchema(schema: unknown): schema is StandardSchemaObject {

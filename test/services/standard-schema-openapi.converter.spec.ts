@@ -156,6 +156,141 @@ describe('StandardSchemaOpenApiConverter', () => {
     );
   });
 
+  it('should fall back to draft-2020-12 and downgrade it to OpenAPI 3.0', () => {
+    const converted = converter.convert(
+      createDraftStandardSchema({
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        type: 'object',
+        properties: {
+          kind: { type: 'string', const: 'dog' },
+          nickname: { type: 'string' },
+          notes: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+          flags: { type: ['string', 'null'] },
+          multi: { type: ['string', 'number'] },
+          coordinates: {
+            type: 'array',
+            prefixItems: [{ type: 'number' }, { type: 'number' }],
+            minItems: 2,
+            maxItems: 2
+          },
+          owner: { $ref: '#/$defs/Owner' },
+          labelledOwner: {
+            $ref: '#/$defs/Owner',
+            description: 'Owner label'
+          },
+          weight: { type: 'number', exclusiveMinimum: 0 },
+          maxValue: { type: 'number', exclusiveMaximum: 10 },
+          avatar: { type: 'string', contentEncoding: 'base64' },
+          anything: true,
+          nothing: false,
+          unsupported: {
+            type: 'object',
+            if: { required: ['name'] },
+            then: { minProperties: 1 },
+            else: { maxProperties: 0 },
+            patternProperties: { '^x': { type: 'string' } },
+            unevaluatedProperties: false
+          }
+        },
+        required: ['kind', 'notes', 'owner', 'weight'],
+        additionalProperties: true,
+        $defs: {
+          Owner: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+            required: ['name']
+          }
+        }
+      })
+    );
+
+    expect(converted).toEqual({
+      schema: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['dog'] },
+          nickname: { type: 'string' },
+          notes: { type: 'string', nullable: true },
+          flags: { type: 'string', nullable: true },
+          multi: {
+            anyOf: [{ type: 'string' }, { type: 'number' }]
+          },
+          coordinates: {
+            type: 'array',
+            minItems: 2,
+            maxItems: 2,
+            items: { type: 'number' }
+          },
+          owner: { $ref: '#/components/schemas/Owner' },
+          labelledOwner: {
+            allOf: [{ $ref: '#/components/schemas/Owner' }],
+            description: 'Owner label'
+          },
+          weight: {
+            type: 'number',
+            minimum: 0,
+            exclusiveMinimum: true
+          },
+          maxValue: {
+            type: 'number',
+            maximum: 10,
+            exclusiveMaximum: true
+          },
+          avatar: { type: 'string', format: 'byte' },
+          anything: {},
+          nothing: { not: {} },
+          unsupported: { type: 'object' }
+        },
+        required: ['kind', 'notes', 'owner', 'weight'],
+        additionalProperties: true
+      },
+      components: {
+        Owner: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name']
+        }
+      }
+    });
+  });
+
+  it('should fall back to draft-07 when other targets are unsupported', () => {
+    const converted = converter.convert(
+      createDraftStandardSchema(
+        {
+          type: 'object',
+          properties: {
+            tuple: {
+              type: 'array',
+              items: [{ type: 'string' }, { type: 'number' }]
+            },
+            thing: { $ref: '#/definitions/Thing' }
+          },
+          definitions: {
+            Thing: { type: 'string' }
+          }
+        },
+        ['draft-07']
+      )
+    );
+
+    expect(converted).toEqual({
+      schema: {
+        type: 'object',
+        properties: {
+          tuple: {
+            type: 'array',
+            items: { anyOf: [{ type: 'string' }, { type: 'number' }] }
+          },
+          thing: { $ref: '#/components/schemas/Thing' }
+        }
+      },
+      components: {
+        Thing: { type: 'string' }
+      }
+    });
+  });
+
   it('should convert zod standard schemas', () => {
     const converted = converter.convert(
       z.object({
@@ -788,6 +923,27 @@ describe('StandardSchemaOpenApiConverter', () => {
     });
   });
 });
+
+function createDraftStandardSchema(
+  schema: Record<string, unknown>,
+  targets: string[] = ['draft-2020-12', 'draft-07']
+) {
+  return {
+    '~standard': {
+      version: 1 as const,
+      vendor: 'test',
+      validate: (value: unknown) => ({ value }),
+      jsonSchema: {
+        input: ({ target }: { target: string }) => {
+          if (!targets.includes(target)) {
+            throw new Error(`Unsupported target: ${target}`);
+          }
+          return schema;
+        }
+      }
+    }
+  };
+}
 
 const testStandardSchemaConverter: StandardSchemaConverter = (
   schema,
