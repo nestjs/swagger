@@ -139,9 +139,11 @@ const mapResponsesToSwaggerResponses = (
 
 // Error statuses (4xx/5xx) must not suppress the inferred success response.
 const hasSuccessResponse = (responses?: Record<string, unknown>) =>
-  Object.keys(responses ?? {}).some(
-    (status) => isNaN(Number(status)) || Number(status) < 400
-  );
+  Object.keys(responses ?? {}).some((status) => {
+    if (status === '4XX' || status === '5XX') return false;
+    const code = Number(status);
+    return Number.isNaN(code) || code < 400;
+  });
 
 function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
   do {
