@@ -2207,6 +2207,61 @@ describe('SwaggerExplorer', () => {
       });
     });
 
+    it('should keep distinct paths and methods in one named callback', () => {
+      const successUrl = '{$request.body#/successUrl}';
+      const failureUrl = '{$request.body#/failureUrl}';
+
+      @Controller('subscriptions')
+      class SubscriptionsController {
+        @ApiCallbacks(
+          {
+            name: 'orderChanged',
+            callbackUrl: successUrl,
+            method: 'post',
+            requestBody: { type: OrderEvent },
+            expectedResponse: { status: 201 }
+          },
+          {
+            name: 'orderChanged',
+            callbackUrl: failureUrl,
+            method: 'post',
+            requestBody: { type: String },
+            expectedResponse: { status: 202 }
+          },
+          {
+            name: 'orderChanged',
+            callbackUrl: successUrl,
+            method: 'put',
+            requestBody: { type: OrderEvent },
+            expectedResponse: { status: 204 }
+          }
+        )
+        @Post()
+        subscribe() {}
+      }
+
+      const [route] = new SwaggerExplorer(
+        schemaObjectFactory
+      ).exploreController(
+        {
+          instance: new SubscriptionsController(),
+          metatype: SubscriptionsController
+        } as InstanceWrapper<SubscriptionsController>,
+        new ApplicationConfig(),
+        {}
+      );
+
+      expect(route.callbacks.orderChanged).toMatchObject({
+        [successUrl]: {
+          post: { responses: { 201: { description: expect.any(String) } } },
+          put: { responses: { 204: { description: expect.any(String) } } }
+        },
+        [failureUrl]: {
+          post: { responses: { 202: { description: expect.any(String) } } }
+        }
+      });
+    });
+
     it('should explore class-level callbacks and merge with method-level callbacks', () => {
       class ClassCallbackEvent {
         @ApiProperty()
