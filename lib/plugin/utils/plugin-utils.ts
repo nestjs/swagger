@@ -357,6 +357,19 @@ function getPackageSubpathExtension(
   return isFile(target + extension) ? extension : '';
 }
 
+/**
+ * Returns `true` when the package `specifier` names, installed under
+ * `nodeModulesDir`, has an "exports" map.
+ */
+function hasPackageExports(nodeModulesDir: string, specifier: string): boolean {
+  const nameLength = specifier.startsWith('@') ? 2 : 1;
+  const packageDir = posix.join(
+    nodeModulesDir,
+    ...specifier.split('/').slice(0, nameLength)
+  );
+  return readPackageManifest(packageDir)?.exports != null;
+}
+
 function readPackageManifest(
   packageDir: string
 ): { exports?: unknown } | undefined {
@@ -500,38 +513,42 @@ export function replaceImportPath(
     const normalizedPath = normalizePackagePath(relativePath);
     const sourceImportReference =
       sourceImport && toSourceImportReference(typeReference, sourceImport);
-    // pnpm installs a package in `node_modules/.pnpm/<name>@<version>/node_modules/<name>`
-    // and TypeScript resolves the type to that real path. The path up to the
-    // first node_modules only resolves under CommonJS, and the one after the
-    // last node_modules may be a file the package does not export or a
-    // package the app does not depend on, so the specifier the visited file
-    // imports the type through is the one that resolves.
-    const isPnpmStorePath = relativePath.split('node_modules/').length > 2;
-    if (
-      normalizedPath !== relativePath &&
-      !(isPnpmStorePath && sourceImportReference)
-    ) {
-      let extension = '';
-      if (options.esmCompatible) {
-        // The node_modules directory `normalizePackagePath` cut the path at,
-        // resolved back to an absolute path.
-        const nodeModulesDir = posix.join(
-          from,
-          relativePath.slice(
-            0,
-            relativePath.indexOf('node_modules') + 'node_modules'.length
-          )
-        );
-        extension = getPackageSubpathExtension(
-          nodeModulesDir,
-          normalizedPath,
-          declarationFileName
-        );
+    if (normalizedPath !== relativePath) {
+      // The node_modules directory `normalizePackagePath` cut the path at,
+      // resolved back to an absolute path.
+      const nodeModulesDir = posix.join(
+        from,
+        relativePath.slice(
+          0,
+          relativePath.indexOf('node_modules') + 'node_modules'.length
+        )
+      );
+      // pnpm installs a package in `node_modules/.pnpm/<name>@<version>/node_modules/<name>`
+      // and TypeScript resolves the type to that real path, which may be a
+      // file the package does not export or a package the app does not depend
+      // on. An "exports" map publishes only the subpaths it lists, so Node
+      // refuses to load the file that declares the type unless it is one of
+      // them. In both cases the specifier the visited file imports the type
+      // through is the one that resolves.
+      const isPnpmStorePath = relativePath.split('node_modules/').length > 2;
+      if (
+        sourceImportReference &&
+        (isPnpmStorePath || hasPackageExports(nodeModulesDir, normalizedPath))
+      ) {
+        relativePath = sourceImport.specifier;
+        typeReference = sourceImportReference;
+      } else {
+        const extension = options.esmCompatible
+          ? getPackageSubpathExtension(
+              nodeModulesDir,
+              normalizedPath,
+              declarationFileName
+            )
+          : '';
+        relativePath = normalizedPath + extension;
       }
-      relativePath = normalizedPath + extension;
     } else if (sourceImportReference) {
-      // A path through the pnpm store (see above) comes here as well.
-      // Otherwise the path leads outside the project without passing through
+      // The path leads outside the project without passing through
       // node_modules, so `normalizePackagePath` cannot turn it back into a
       // package specifier: this is a workspace package, which TypeScript
       // resolves to the real file that declares the type. The relative path

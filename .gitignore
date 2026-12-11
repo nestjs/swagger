@@ -4,6 +4,7 @@ node_modules
 # The ESM resolver only reads packages from a folder with this name, so the
 # plugin fixtures ship one.
 !/test/plugin/fixtures/esm-packages/node_modules/
+!/test/plugin/fixtures/exports-map-package/node_modules/
 !/test/plugin/fixtures/esm-packages/node_modules/.pnpm/*/node_modules/
 !/test/plugin/fixtures/pnpm-packages/node_modules/
 !/test/plugin/fixtures/pnpm-packages/node_modules/.pnpm/*/node_modules/
