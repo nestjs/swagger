@@ -357,6 +357,19 @@ function getPackageSubpathExtension(
   return isFile(target + extension) ? extension : '';
 }
 
+/**
+ * Returns `true` when the package `specifier` names, installed under
+ * `nodeModulesDir`, has an "exports" map.
+ */
+function hasPackageExports(nodeModulesDir: string, specifier: string): boolean {
+  const nameLength = specifier.startsWith('@') ? 2 : 1;
+  const packageDir = posix.join(
+    nodeModulesDir,
+    ...specifier.split('/').slice(0, nameLength)
+  );
+  return readPackageManifest(packageDir)?.exports != null;
+}
+
 function readPackageManifest(
   packageDir: string
 ): { exports?: unknown } | undefined {
@@ -501,24 +514,35 @@ export function replaceImportPath(
     const sourceImportReference =
       sourceImport && toSourceImportReference(typeReference, sourceImport);
     if (normalizedPath !== relativePath) {
-      let extension = '';
-      if (options.esmCompatible) {
-        // The node_modules directory `normalizePackagePath` cut the path at,
-        // resolved back to an absolute path.
-        const nodeModulesDir = posix.join(
-          from,
-          relativePath.slice(
-            0,
-            relativePath.indexOf('node_modules') + 'node_modules'.length
-          )
-        );
-        extension = getPackageSubpathExtension(
-          nodeModulesDir,
-          normalizedPath,
-          declarationFileName
-        );
+      // The node_modules directory `normalizePackagePath` cut the path at,
+      // resolved back to an absolute path.
+      const nodeModulesDir = posix.join(
+        from,
+        relativePath.slice(
+          0,
+          relativePath.indexOf('node_modules') + 'node_modules'.length
+        )
+      );
+      if (
+        sourceImportReference &&
+        hasPackageExports(nodeModulesDir, normalizedPath)
+      ) {
+        // An "exports" map publishes only the subpaths it lists, and Node
+        // refuses to load the file that declares the type unless it is one of
+        // them. The specifier the visited file imports the type through is one
+        // the map publishes.
+        relativePath = sourceImport.specifier;
+        typeReference = sourceImportReference;
+      } else {
+        const extension = options.esmCompatible
+          ? getPackageSubpathExtension(
+              nodeModulesDir,
+              normalizedPath,
+              declarationFileName
+            )
+          : '';
+        relativePath = normalizedPath + extension;
       }
-      relativePath = normalizedPath + extension;
     } else if (sourceImportReference) {
       // The path leads outside the project without passing through
       // node_modules, so `normalizePackagePath` cannot turn it back into a

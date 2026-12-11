@@ -222,6 +222,67 @@ describe('plugin-utils', () => {
       expect(result.importPath).toBe('@scope/pkg/dist/types');
     });
 
+    describe('a node_modules package with an "exports" map', () => {
+      // "@acme/shared" publishes "./locale" only, while the enum is declared
+      // in "build/locale/locale", which Node refuses to load.
+      const projectDir = fileURLToPath(
+        new URL('./fixtures/exports-map-package', import.meta.url)
+      );
+      const fileName = join(projectDir, 'src', 'cjs', 'locale.dto.ts');
+      const typeReference = `import("${join(
+        projectDir,
+        'node_modules/@acme/shared/build/locale/locale'
+      )}").Locale`;
+      const localeImport = {
+        specifier: '@acme/shared/locale',
+        declaredName: 'Locale',
+        importedName: 'Locale'
+      };
+
+      it('should use the subpath the source file imports the type through', () => {
+        const result = replaceImportPath(
+          typeReference,
+          fileName,
+          {},
+          localeImport
+        );
+
+        expect(result.typeReference).toBe(
+          'require("@acme/shared/locale").Locale'
+        );
+        expect(result.importPath).toBe('@acme/shared/locale');
+      });
+
+      it('should not append a file extension to that subpath in esm output', () => {
+        const result = replaceImportPath(
+          typeReference,
+          fileName,
+          { esmCompatible: true },
+          localeImport
+        );
+
+        expect(result.importPath).toBe('@acme/shared/locale');
+        expect(result.typeName).toBe('Locale');
+      });
+
+      it('should use that subpath in readonly mode', () => {
+        const result = replaceImportPath(
+          typeReference,
+          fileName,
+          { readonly: true, pathToSource: join(projectDir, 'src') },
+          localeImport
+        );
+
+        expect(result.importPath).toBe('@acme/shared/locale');
+      });
+
+      it('should keep the path of the declaring file for a type the source file does not import', () => {
+        const result = replaceImportPath(typeReference, fileName, {});
+
+        expect(result.importPath).toBe('@acme/shared/build/locale/locale');
+      });
+    });
+
     describe('a package subpath under esm', () => {
       // A fixture rather than an installed dependency, so the cases stay put:
       // "plain-pkg" ships no "exports" map and "mapped-pkg" publishes its
