@@ -291,6 +291,33 @@ describe('StandardSchemaOpenApiConverter', () => {
     });
   });
 
+  it('should convert draft-2020-12 null-only schemas to a nullable type limited to null', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        parent: { type: 'null', description: 'No parent for the root entry' },
+        child: { type: ['null'], enum: [null, 'ignored'] },
+        impossible: { type: 'null', enum: ['non-null'] },
+        comment: { type: ['string', 'null'] }
+      }
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        parent: {
+          type: 'string',
+          nullable: true,
+          enum: [null],
+          description: 'No parent for the root entry'
+        },
+        child: { type: 'string', nullable: true, enum: [null] },
+        impossible: { not: {} },
+        comment: { type: 'string', nullable: true }
+      }
+    });
+  });
+
   it('should convert draft-2020-12 numeric exclusive bounds, keeping the stricter bound', () => {
     const schema = createDraft202012Schema({
       type: 'object',

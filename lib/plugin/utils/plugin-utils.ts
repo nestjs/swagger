@@ -523,14 +523,18 @@ export function replaceImportPath(
           relativePath.indexOf('node_modules') + 'node_modules'.length
         )
       );
+      // pnpm installs a package in `node_modules/.pnpm/<name>@<version>/node_modules/<name>`
+      // and TypeScript resolves the type to that real path, which may be a
+      // file the package does not export or a package the app does not depend
+      // on. An "exports" map publishes only the subpaths it lists, so Node
+      // refuses to load the file that declares the type unless it is one of
+      // them. In both cases the specifier the visited file imports the type
+      // through is the one that resolves.
+      const isPnpmStorePath = relativePath.split('node_modules/').length > 2;
       if (
         sourceImportReference &&
-        hasPackageExports(nodeModulesDir, normalizedPath)
+        (isPnpmStorePath || hasPackageExports(nodeModulesDir, normalizedPath))
       ) {
-        // An "exports" map publishes only the subpaths it lists, and Node
-        // refuses to load the file that declares the type unless it is one of
-        // them. The specifier the visited file imports the type through is one
-        // the map publishes.
         relativePath = sourceImport.specifier;
         typeReference = sourceImportReference;
       } else {
@@ -921,29 +925,16 @@ export function collectSourceImportSpecifiers(
 }
 
 export function normalizePackagePath(importPath: string): string {
-  const nodeModulesText = 'node_modules';
+  const nodeModulesText = 'node_modules/';
   const nodeModulePos = importPath.indexOf(nodeModulesText);
   if (nodeModulePos < 0) {
     return importPath;
   }
 
-  let packagePath = importPath.slice(
-    nodeModulePos + nodeModulesText.length + 1 // skip the trailing slash
-  );
-
-  const typesText = '@types';
-  const typesPos = packagePath.indexOf(typesText);
-  if (typesPos >= 0) {
-    packagePath = packagePath.slice(typesPos + typesText.length + 1);
-  }
-
-  const indexText = '/index';
-  const indexPos = packagePath.indexOf(indexText);
-  if (indexPos >= 0) {
-    packagePath = packagePath.slice(0, indexPos);
-  }
-
-  return packagePath;
+  return importPath
+    .slice(nodeModulePos + nodeModulesText.length)
+    .replace(/^@types\//, '')
+    .replace(/\/index$/, '');
 }
 
 /**
