@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { Controller, Get, INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
   ExpressAdapter,
@@ -13,6 +13,7 @@ import { toJsonSchema } from '@valibot/to-json-schema';
 import type { ZodType } from 'zod';
 import { createSchema } from 'zod-openapi';
 import {
+  ApiResponse,
   DocumentBuilder,
   OpenAPIObject,
   SwaggerDocumentOptions,
@@ -30,6 +31,40 @@ import { ApplicationModule } from './src/app.module.js';
 import { ExpressController } from './src/express.controller.js';
 import { FastifyController } from './src/fastify.controller.js';
 
+const draftNullOnlySchema = {
+  '~standard': {
+    version: 1 as const,
+    vendor: 'draft-only-test',
+    validate: (value: unknown) => ({ value }),
+    jsonSchema: {
+      input: draftOnlyJsonSchema,
+      output: draftOnlyJsonSchema
+    }
+  }
+};
+
+function draftOnlyJsonSchema({ target }: { target: string }) {
+  if (target !== 'draft-2020-12') {
+    throw new Error(`Unsupported target: ${target}`);
+  }
+  return {
+    type: 'object',
+    properties: {
+      parent: { type: 'null', description: 'No parent for the root entry' },
+      child: { type: ['null'], enum: [null, 'ignored'] },
+      impossible: { type: 'null', enum: ['non-null'] },
+      comment: { type: ['string', 'null'] }
+    }
+  };
+}
+
+@Controller('draft-only')
+class DraftNullOnlyController {
+  @Get()
+  @ApiResponse({ status: 200, standardSchema: draftNullOnlySchema })
+  get() {}
+}
+
 describe.each([
   {
     label: 'Express',
@@ -38,7 +73,7 @@ describe.each([
         {
           module: class {},
           imports: [ApplicationModule],
-          controllers: [ExpressController]
+          controllers: [ExpressController, DraftNullOnlyController]
         },
         new ExpressAdapter(),
         { logger: false }
@@ -51,7 +86,7 @@ describe.each([
         {
           module: class {},
           imports: [ApplicationModule],
-          controllers: [FastifyController]
+          controllers: [FastifyController, DraftNullOnlyController]
         },
         new FastifyAdapter(),
         { logger: false }
@@ -81,6 +116,29 @@ describe.each([
     );
 
     assertStandardSchemaDocument(document);
+  });
+
+  it('keeps null-only properties distinct from ordinary nullable values in a draft-only response', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().build()
+    );
+
+    const operation = getOperation(document, '/draft-only', 'get');
+    expect(getSchemaFromResponse(getResponse(operation, '200'))).toEqual({
+      type: 'object',
+      properties: {
+        parent: {
+          type: 'string',
+          nullable: true,
+          enum: [null],
+          description: 'No parent for the root entry'
+        },
+        child: { type: 'string', nullable: true, enum: [null] },
+        impossible: { not: {} },
+        comment: { type: 'string', nullable: true }
+      }
+    });
   });
 });
 

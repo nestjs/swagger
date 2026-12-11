@@ -90,9 +90,15 @@ export const convertDraft202012ToOas30 = (
     return schema as SchemaObject;
   }
 
-  const { isNullable, schema: withoutNull } = splitNull(
-    schema as UnknownRecord
-  );
+  const record = schema as UnknownRecord;
+  const isNullOnly =
+    record.type === 'null' ||
+    (Array.isArray(record.type) &&
+      record.type.length === 1 &&
+      record.type[0] === 'null');
+  const { isNullable, schema: withoutNull } = isNullOnly
+    ? { isNullable: false, schema: omit(record, ['type']) }
+    : splitNull(record);
   const converted = [
     convertPrefixItems,
     convertSubschemas,
@@ -104,16 +110,27 @@ export const convertDraft202012ToOas30 = (
     (currentSchema, convert) => convert(currentSchema, components),
     withoutNull
   );
-  const nullable =
+  let nullable = converted;
+  if (isNullOnly) {
+    nullable = restrictToNull(converted);
+  } else if (
     isNullable ||
     (Array.isArray(converted.enum) && converted.enum.includes(null))
-      ? (markNullable(converted, components) ?? converted)
-      : converted;
+  ) {
+    nullable = markNullable(converted, components) ?? converted;
+  }
 
   return typeof nullable.$ref === 'string'
     ? wrapRefInAllOf(nullable as ReferenceObject & UnknownRecord)
     : nullable;
 };
+
+// OpenAPI 3.0 needs an explicit type for nullable; the enum limits that
+// nullable type to the null value alone.
+const restrictToNull = (schema: UnknownRecord): UnknownRecord =>
+  Array.isArray(schema.enum) && !schema.enum.includes(null)
+    ? { ...omit(schema, ['enum']), not: {} }
+    : { ...schema, type: 'string', nullable: true, enum: [null] };
 
 const isNullSchema = (schema: unknown) =>
   isPlainObject(schema) &&
