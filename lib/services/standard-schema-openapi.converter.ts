@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { StandardJSONSchemaV1 } from '@standard-schema/spec';
 import isPlainObject from 'es-toolkit/compat/isPlainObject';
+import mapValues from 'es-toolkit/compat/mapValues';
 import omit from 'es-toolkit/compat/omit';
 import type {
   StandardSchemaConversionResult,
@@ -11,6 +12,7 @@ import {
   ReferenceObject,
   SchemaObject
 } from '../interfaces/open-api-spec.interface.js';
+import { convertDraft202012ToOas30 } from '../utils/draft-2020-12-to-oas30.util.js';
 
 /**
  * JSON Schema keywords whose value is a map of names to schemas. The map itself
@@ -86,6 +88,11 @@ export class StandardSchemaOpenApiConverter {
     try {
       convertedSchema = convert({ target: 'openapi-3.0' });
     } catch (error) {
+      const draft202012Schema = this.convertDraft202012Schema(convert);
+      if (draft202012Schema) {
+        return draft202012Schema;
+      }
+
       // Function-shaped schemas used to be skipped, so one whose vendor can't
       // produce OpenAPI 3.0 is documented as it was rather than failing the
       // whole document.
@@ -105,6 +112,41 @@ export class StandardSchemaOpenApiConverter {
     return this.normalizeConvertedSchema(
       convertedSchema as Record<string, unknown>
     );
+  }
+
+  /**
+   * Vendors only have to support the JSON Schema targets, and throw for one
+   * they don't support, such as `openapi-3.0`. Their `draft-2020-12` output
+   * is converted to OpenAPI 3.0 instead. Returns `undefined` when that target
+   * throws as well.
+   *
+   * @see https://standardschema.dev/json-schema#the-interface
+   */
+  private convertDraft202012Schema(
+    convert: StandardJSONSchemaV1.Converter['input']
+  ): ConvertedStandardSchema | undefined {
+    let convertedSchema: unknown;
+    try {
+      convertedSchema = convert({ target: 'draft-2020-12' });
+    } catch {
+      return undefined;
+    }
+    if (!isPlainObject(convertedSchema)) {
+      return undefined;
+    }
+
+    const { components, schema } = this.normalizeConvertedSchema(
+      convertedSchema as Record<string, unknown>
+    );
+
+    return {
+      components: mapValues(
+        components,
+        (component) =>
+          convertDraft202012ToOas30(component, components) as SchemaObject
+      ),
+      schema: convertDraft202012ToOas30(schema, components)
+    };
   }
 
   private isStandardSchema(schema: unknown): schema is StandardSchemaObject {

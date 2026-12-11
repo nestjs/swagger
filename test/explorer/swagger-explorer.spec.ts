@@ -666,6 +666,51 @@ describe('SwaggerExplorer', () => {
         description: 'Foo not found'
       });
     });
+
+    it.each(['4XX', '5XX', '2XX'] as const)(
+      'should classify an explicit %s response range',
+      (status) => {
+        @Controller('foos')
+        class RangeController {
+          @Get()
+          @ApiResponse({ status, description: 'Response range' })
+          find(): Foo {
+            return new Foo();
+          }
+
+          static [METADATA_FACTORY_NAME]() {
+            return { find: { type: Foo } };
+          }
+        }
+
+        const [route] = new SwaggerExplorer(
+          schemaObjectFactory
+        ).exploreController(
+          {
+            instance: new RangeController(),
+            metatype: RangeController
+          } as InstanceWrapper<RangeController>,
+          new ApplicationConfig(),
+          {}
+        );
+
+        expect(route.responses[status]).toEqual({
+          description: 'Response range'
+        });
+        if (status === '2XX') {
+          expect(route.responses['200']).toBeUndefined();
+        } else {
+          expect(route.responses['200']).toEqual({
+            description: '',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Foo' }
+              }
+            }
+          });
+        }
+      }
+    );
   });
 
   describe('when metadata has comments next to an explicit @ApiOperation', () => {
@@ -2162,6 +2207,61 @@ describe('SwaggerExplorer', () => {
       });
     });
 
+    it('should keep distinct paths and methods in one named callback', () => {
+      const successUrl = '{$request.body#/successUrl}';
+      const failureUrl = '{$request.body#/failureUrl}';
+
+      @Controller('subscriptions')
+      class SubscriptionsController {
+        @ApiCallbacks(
+          {
+            name: 'orderChanged',
+            callbackUrl: successUrl,
+            method: 'post',
+            requestBody: { type: OrderEvent },
+            expectedResponse: { status: 201 }
+          },
+          {
+            name: 'orderChanged',
+            callbackUrl: failureUrl,
+            method: 'post',
+            requestBody: { type: String },
+            expectedResponse: { status: 202 }
+          },
+          {
+            name: 'orderChanged',
+            callbackUrl: successUrl,
+            method: 'put',
+            requestBody: { type: OrderEvent },
+            expectedResponse: { status: 204 }
+          }
+        )
+        @Post()
+        subscribe() {}
+      }
+
+      const [route] = new SwaggerExplorer(
+        schemaObjectFactory
+      ).exploreController(
+        {
+          instance: new SubscriptionsController(),
+          metatype: SubscriptionsController
+        } as InstanceWrapper<SubscriptionsController>,
+        new ApplicationConfig(),
+        {}
+      );
+
+      expect(route.callbacks.orderChanged).toMatchObject({
+        [successUrl]: {
+          post: { responses: { 201: { description: expect.any(String) } } },
+          put: { responses: { 204: { description: expect.any(String) } } }
+        },
+        [failureUrl]: {
+          post: { responses: { 202: { description: expect.any(String) } } }
+        }
+      });
+    });
+
     it('should explore class-level callbacks and merge with method-level callbacks', () => {
       class ClassCallbackEvent {
         @ApiProperty()
@@ -3312,6 +3412,53 @@ describe('SwaggerExplorer', () => {
       });
     });
 
+    it('should use serialized property names in response link pointers', () => {
+      class Document {
+        @ApiProperty({ name: 'parent_id', link: () => Document })
+        parentId: string;
+
+        @ApiProperty({ name: 'external/id~ref', link: () => Document })
+        externalId: string;
+      }
+
+      @Controller('documents')
+      class DocumentController {
+        @ApiDefaultGetter(Document, 'id')
+        @Get(':id')
+        @ApiOkResponse({ type: Document })
+        getDocument() {}
+
+        @ApiLink({
+          from: Document,
+          fromField: 'address/zip',
+          routeParam: 'zip'
+        })
+        @Get('by-zip/:zip')
+        findByZip() {}
+      }
+
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new DocumentController(),
+          metatype: DocumentController
+        } as InstanceWrapper<DocumentController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      const links = (routes[0].responses['200'] as ResponseObject).links;
+      expect(
+        links.DocumentController_getDocument_from_parentId.parameters
+      ).toEqual({ id: '$response.body#/parent_id' });
+      expect(
+        links.DocumentController_getDocument_from_externalId.parameters
+      ).toEqual({ id: '$response.body#/external~1id~0ref' });
+      expect(
+        links['DocumentController_findByZip_from_address/zip'].parameters
+      ).toEqual({ zip: '$response.body#/address/zip' });
+    });
+
     it('should link to the operation ID of a versioned route', () => {
       class Owner {
         @ApiProperty()
@@ -4183,6 +4330,114 @@ describe('SwaggerExplorer', () => {
           'x-region': 'eu'
         });
       });
+    });
+  });
+
+  describe('when a controller re-declares a class-level response of its base', () => {
+    const explore = (controller: Type<unknown>) =>
+      new SwaggerExplorer(schemaObjectFactory).exploreController(
+        {
+          instance: new (controller as any)(),
+          metatype: controller
+        } as InstanceWrapper<any>,
+        new ApplicationConfig(),
+        {}
+      );
+
+    class ErrorDto {
+      @ApiProperty()
+      message: string;
+    }
+
+    class ItemErrorDto {
+      @ApiProperty()
+      code: number;
+    }
+
+    @ApiNotFoundResponse({
+      type: ErrorDto,
+      description: 'Not found',
+      example: { message: 'nope' }
+    })
+    @ApiBadRequestResponse({ description: 'Bad request' })
+    @Controller('admin/items')
+    class AdminItemsController {
+      @Get()
+      findAll() {
+        return [];
+      }
+    }
+
+    @ApiNotFoundResponse({
+      type: ItemErrorDto,
+      description: 'Item not found',
+      examples: { missing: { summary: 'Missing', value: { code: 404 } } }
+    })
+    @Controller('items')
+    class ItemsController extends AdminItemsController {
+      @Get('featured')
+      featured() {
+        return [];
+      }
+    }
+
+    const responsesAt = (controller: Type<unknown>, path: string) =>
+      explore(controller).find((route) => route.root.path === path).responses;
+
+    it("should use the subclass's response on inherited and own routes", () => {
+      const expected = {
+        description: 'Item not found',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ItemErrorDto' },
+            examples: {
+              missing: { summary: 'Missing', value: { code: 404 } }
+            }
+          }
+        }
+      };
+
+      expect(responsesAt(ItemsController, '/items')['404']).toEqual(expected);
+      expect(responsesAt(ItemsController, '/items/featured')['404']).toEqual(
+        expected
+      );
+      expect(responsesAt(ItemsController, '/items')['400']).toEqual({
+        description: 'Bad request'
+      });
+    });
+
+    it('should not change the responses of the base', () => {
+      expect(responsesAt(AdminItemsController, '/admin/items')['404']).toEqual({
+        description: 'Not found',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorDto' },
+            example: { message: 'nope' }
+          }
+        }
+      });
+    });
+
+    it('should replace the inherited response when the subclass declares other statuses too', () => {
+      @ApiNotFoundResponse({ description: 'Archive not found' })
+      @ApiOkResponse({ description: 'Archived items' })
+      @Controller('archived-items')
+      class ArchivedItemsController extends AdminItemsController {}
+
+      const responses = responsesAt(ArchivedItemsController, '/archived-items');
+      expect(responses['404']).toEqual({ description: 'Archive not found' });
+      expect(responses['400']).toEqual({ description: 'Bad request' });
+    });
+
+    it('should still merge two responses for one status declared on the subclass', () => {
+      @ApiNotFoundResponse({ description: 'Or removed' })
+      @ApiNotFoundResponse({ description: 'Item not found' })
+      @Controller('legacy-items')
+      class LegacyItemsController extends AdminItemsController {}
+
+      expect(
+        responsesAt(LegacyItemsController, '/legacy-items')['404']
+      ).toEqual({ description: 'Item not found\n\nOr removed' });
     });
   });
 
