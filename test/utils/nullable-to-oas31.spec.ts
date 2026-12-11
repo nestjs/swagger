@@ -158,6 +158,67 @@ describe('convertNullableToOas31', () => {
         ]
       });
     });
+
+    it('moves a discriminator into the union together with its oneOf', () => {
+      expect(
+        convertSchema({
+          nullable: true,
+          oneOf: [
+            { $ref: '#/components/schemas/Cat' },
+            { $ref: '#/components/schemas/Dog' }
+          ],
+          discriminator: { propertyName: 'kind' }
+        })
+      ).toEqual({
+        anyOf: [
+          {
+            oneOf: [
+              { $ref: '#/components/schemas/Cat' },
+              { $ref: '#/components/schemas/Dog' }
+            ],
+            discriminator: { propertyName: 'kind' }
+          },
+          { type: 'null' }
+        ]
+      });
+    });
+
+    it('moves assertions next to a combinator into the union, so they do not reject null', () => {
+      expect(
+        convertSchema({
+          description: 'a code',
+          nullable: true,
+          type: 'string',
+          minLength: 3,
+          oneOf: [{ format: 'email' }, { format: 'uri' }]
+        })
+      ).toEqual({
+        description: 'a code',
+        anyOf: [
+          {
+            type: 'string',
+            minLength: 3,
+            oneOf: [{ format: 'email' }, { format: 'uri' }]
+          },
+          { type: 'null' }
+        ]
+      });
+    });
+
+    it('keeps a single allOf member wrapped when it shares a keyword with a sibling', () => {
+      expect(
+        convertSchema({
+          nullable: true,
+          type: 'string',
+          allOf: [{ type: 'string', pattern: '^a' }]
+        })
+      ).toEqual({
+        anyOf: [
+          { type: 'string', allOf: [{ type: 'string', pattern: '^a' }] },
+          { type: 'null' }
+        ]
+      });
+    });
   });
 
   describe('untyped and non-nullable schemas', () => {
