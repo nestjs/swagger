@@ -1,0 +1,7 @@
+{
+  "name": "pnpm-packages-fixture",
+  "private": true,
+  "dependencies": {
+    "shared-dto": "1.0.0"
+  }
+}

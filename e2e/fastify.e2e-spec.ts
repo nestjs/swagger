@@ -560,6 +560,36 @@ describe('Fastify Swagger', () => {
     );
   });
 
+  describe('setup path with a trailing slash', () => {
+    beforeEach(async () => {
+      const swaggerDocument = SwaggerModule.createDocument(
+        app,
+        builder.build()
+      );
+      SwaggerModule.setup('apidoc/', app, swaggerDocument);
+      await app.init();
+      await app.getHttpAdapter().getInstance().ready();
+    });
+
+    afterEach(async () => {
+      await app.close();
+    });
+
+    it('should serve the UI like a path without the slash', async () => {
+      const response = await request(app.getHttpServer()).get('/apidoc');
+      expect(response.status).toEqual(200);
+      expect(response.text).toContain('href="./apidoc/swagger-ui.css"');
+    });
+
+    it.each(['/apidoc/index.html', '/apidoc-json', '/apidoc-yaml'])(
+      'should serve %s',
+      async (url) => {
+        const response = await request(app.getHttpServer()).get(url);
+        expect(response.status).toEqual(200);
+      }
+    );
+  });
+
   describe('trailing slash static asset loading', () => {
     const SWAGGER_RELATIVE_URL = '/apidoc';
 

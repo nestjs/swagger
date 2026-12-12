@@ -46,4 +46,19 @@ describe('normalizePackagePath', () => {
       normalizePackagePath('../../../packages/product-warehouse/dist/index')
     ).toBe('../../../packages/product-warehouse/dist/index');
   });
+
+  it('should only strip a trailing /index segment', () => {
+    expect(normalizePackagePath('../node_modules/@acme/indexer/dist/toy')).toBe(
+      '@acme/indexer/dist/toy'
+    );
+    expect(
+      normalizePackagePath('../node_modules/some-lib/dist/indexes/toy')
+    ).toBe('some-lib/dist/indexes/toy');
+  });
+
+  it('should only strip the @types scope', () => {
+    expect(normalizePackagePath('../node_modules/@typesafe/dto/dist/toy')).toBe(
+      '@typesafe/dto/dist/toy'
+    );
+  });
 });

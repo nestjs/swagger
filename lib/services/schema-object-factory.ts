@@ -29,13 +29,14 @@ import {
   isEnumMetadata,
   isLazyEnumTypeInferred
 } from '../utils/enum.utils.js';
+import { getClassExtensions } from '../utils/get-class-extensions.util.js';
 import { getSchemaPath } from '../utils/index.js';
 import { isBodyParameter } from '../utils/is-body-parameter.util.js';
 import {
   isBuiltInType,
   isPrimitiveTypeName
 } from '../utils/is-built-in-type.util.js';
-import { isDateCtor } from '../utils/is-date-ctor.util.js';
+import { getDateCtorFormat, isDateCtor } from '../utils/is-date-ctor.util.js';
 import { wrapRefInAllOf } from '../utils/wrap-ref-in-all-of.util.js';
 import { ModelPropertiesAccessor } from './model-properties-accessor.js';
 import { ParamWithTypeMetadata } from './parameter-metadata-accessor.js';
@@ -74,6 +75,7 @@ export class SchemaObjectFactory {
         ) as [Type<any>, boolean];
       }
       param = this.resolveLazyEnum(param);
+      param = this.pickDocumentedParamDefault(param);
       if (!isBodyParameter(param) && param.enumName) {
         return this.createEnumParam(param, schemas);
       }
@@ -155,8 +157,9 @@ export class SchemaObjectFactory {
     schemas: Record<string, SchemaObject>
   ) {
     if (isDateCtor(param.type as Function)) {
+      const format = getDateCtorFormat(param.type as Function);
       return {
-        format: 'date-time',
+        ...(format && { format }),
         ...param,
         type: 'string'
       };
@@ -310,7 +313,9 @@ export class SchemaObjectFactory {
         schema: {
           type: schemaFromObjectLiteral.type,
           properties: schemaFromObjectLiteral.properties,
-          required: schemaFromObjectLiteral.required
+          ...(schemaFromObjectLiteral.required && {
+            required: schemaFromObjectLiteral.required
+          })
         },
         selfRequired: param.required
       };
@@ -464,8 +469,7 @@ export class SchemaObjectFactory {
     if (!propertiesWithType) {
       return '';
     }
-    const extensionProperties =
-      Reflect.getMetadata(DECORATORS.API_EXTENSION, type) || {};
+    const extensionProperties = getClassExtensions(type as Function);
 
     const { schemaName, schemaProperties } = this.getSchemaMetadata(type);
 
@@ -587,7 +591,10 @@ export class SchemaObjectFactory {
       return {
         ...omit(metadata, 'enum'),
         type: 'array',
-        items: { type: getEnumType(enumValues), enum: enumValues }
+        items: {
+          type: getEnumType(enumValues, metadata.type),
+          enum: enumValues
+        }
       } as unknown as T;
     }
     return {
@@ -636,7 +643,7 @@ export class SchemaObjectFactory {
 
     const newSchema =
       param.isArray || param.schema?.['items']
-        ? { type: 'array', items: { $ref } }
+        ? { ...param.schema, type: 'array', items: { $ref } }
         : { $ref };
 
     return omit({ ...param, schema: newSchema }, [
@@ -869,12 +876,20 @@ export class SchemaObjectFactory {
       properties[key] = validMetadataObject;
     });
 
-    const schema = {
+    const schema: {
+      name: string;
+      type: 'object';
+      properties: Record<string, any>;
+      required?: string[];
+    } = {
       name: key,
       type: 'object',
-      properties,
-      required
+      properties
     };
+    // An empty "required" array is not valid in OpenAPI 3.0
+    if (required.length > 0) {
+      schema.required = required;
+    }
     return schema;
   }
 
@@ -884,26 +899,49 @@ export class SchemaObjectFactory {
     schemas: Record<string, SchemaObject>,
     pendingSchemaRefs: string[]
   ) {
-    const recurse = (type: unknown) => {
-      if (!Array.isArray(type)) {
-        const schemaMetadata = this.createSchemaMetadata(
-          key,
-          metadata,
-          schemas,
-          pendingSchemaRefs,
-          type
-        );
-        return omit(schemaMetadata, ['isArray', 'name']);
-      }
+    let elementType: unknown = metadata.type;
+    let depth = 0;
+    while (Array.isArray(elementType)) {
+      elementType = elementType[0];
+      depth++;
+    }
+    const schema = omit(
+      this.createSchemaMetadata(
+        key,
+        metadata,
+        schemas,
+        pendingSchemaRefs,
+        elementType
+      ),
+      ['isArray']
+    ) as SchemaObject & { name?: string };
 
-      return {
-        name: key,
+    // A lazy nested array type such as `type: () => [[Cell]]` (which the CLI
+    // plugin also emits for `Cell[][]`) arrives here with `isArray`, so the
+    // schema built above is already the outermost array and carries the
+    // property metadata ("required", "description", "nullable", ...). Only
+    // its items are wrapped in the nested arrays
+    if (schema.type === 'array' && schema.items) {
+      return { ...schema, items: this.wrapInArrays(schema.items, depth) };
+    }
+
+    // Without `isArray` the schema built above is the element schema
+    return this.wrapInArrays(omit(schema, ['name']), depth, key);
+  }
+
+  private wrapInArrays(
+    items: SchemaObject | ReferenceObject,
+    depth: number,
+    name?: string
+  ): SchemaObject | ReferenceObject {
+    for (let i = 0; i < depth; i++) {
+      items = {
+        ...(name !== undefined && { name }),
         type: 'array',
-        items: recurse(type[0])
-      };
-    };
-
-    return recurse(metadata.type);
+        items
+      } as SchemaObject;
+    }
+    return items;
   }
 
   private createSchemaMetadata(
@@ -970,8 +1008,17 @@ export class SchemaObjectFactory {
         typeRef as Record<string, any>,
         schemas
       );
+      // Keep the options of the property itself (e.g. "description" or "nullable")
+      const propertyOptions = omit(metadata, [
+        'type',
+        'isArray',
+        'required',
+        'name',
+        'selfRequired'
+      ]) as Omit<SchemaObject, 'type' | 'required'>;
       if (metadata.isArray) {
         return {
+          ...propertyOptions,
           name: schemaFromObjectLiteral.name,
           type: 'array',
           items: omit(schemaFromObjectLiteral, 'name'),
@@ -980,6 +1027,7 @@ export class SchemaObjectFactory {
       }
 
       return {
+        ...propertyOptions,
         ...schemaFromObjectLiteral,
         selfRequired: metadata.required as boolean
       };
@@ -999,14 +1047,15 @@ export class SchemaObjectFactory {
       };
     }
     if (isDateCtor(typeRef as Function)) {
+      const format = metadata.format || getDateCtorFormat(typeRef as Function);
       if (metadata.isArray) {
         return this.transformToArraySchemaProperty(metadata, key, {
-          format: metadata.format || 'date-time',
+          ...(format && { format }),
           type: 'string'
         });
       }
       return {
-        format: 'date-time',
+        ...(format && { format }),
         ...metadata,
         type: 'string',
         name: metadata.name || key
@@ -1148,6 +1197,29 @@ export class SchemaObjectFactory {
     }
     ancestors.delete(value);
     return documentedValue;
+  }
+
+  /**
+   * Applies "pickDocumentedDefaultKeys" to the default of a parameter, declared
+   * either on the parameter itself (e.g. with "@ApiQuery()") or on a property
+   * of a query, path or header model. Only the type the default was declared
+   * with tells which of its keys are hidden, so this has to run while the
+   * parameter still carries that type.
+   */
+  pickDocumentedParamDefault(
+    param: ParamWithTypeMetadata
+  ): ParamWithTypeMetadata {
+    const { default: defaultValue, type } = param as SchemaObjectMetadata;
+    if (defaultValue === undefined) {
+      return param;
+    }
+    return {
+      ...param,
+      default: this.pickDocumentedDefaultKeys(
+        defaultValue,
+        this.isLazyTypeFunc(type as Function) ? (type as Function)() : type
+      )
+    } as ParamWithTypeMetadata;
   }
 
   private isUserDefinedClass(type: unknown): type is Type<unknown> {

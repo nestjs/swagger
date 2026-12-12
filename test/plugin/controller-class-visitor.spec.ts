@@ -57,6 +57,7 @@ import {
   appControllerParamEnumText,
   appControllerParamEnumTextTranspiled
 } from './fixtures/app.controller-param-enum';
+import { appControllerTemporalText } from './fixtures/app.controller-temporal';
 
 describe('Controller methods', () => {
   it('should add response based on the return value (spaces)', () => {
@@ -513,6 +514,49 @@ export class AppController {
     );
   });
 
+  it('should keep the @ApiOperation decorators it does not add the comment to', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const controllerText = `
+      import { Controller, Post } from '@nestjs/common';
+      import { ApiOperation } from '@nestjs/swagger';
+
+      const PayoutScope = { security: [{ oauth2: ['payouts:write'] }] };
+
+      @Controller('payouts')
+      export class AppController {
+        /** Sends a payout */
+        @Post()
+        @ApiOperation({ operationId: 'createPayout' })
+        @ApiOperation(PayoutScope)
+        create(): void {}
+      }
+    `;
+
+    const result = ts.transpileModule(controllerText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `(0, swagger_1.ApiOperation)({ summary: "Sends a payout", operationId: 'createPayout' })`
+    );
+    expect(result.outputText).toContain(
+      '(0, swagger_1.ApiOperation)(PayoutScope)'
+    );
+  });
+
   it('should emit negative members of numeric literal union params', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.CommonJS,
@@ -555,6 +599,130 @@ export class AppController {
     );
     expect(result.outputText).toContain(
       `openapi.ApiResponse({ status: 200, type: [Item] })`
+    );
+  });
+
+  it('should add the response type of a return type that can be null', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'cats.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+    const controllerText = `
+      import { Controller, Get } from '@nestjs/common';
+
+      export class Cat {
+        name: string;
+      }
+
+      @Controller('cats')
+      export class CatsController {
+        @Get(':id')
+        findOne(): Promise<Cat | null> {
+          return Promise.resolve(null);
+        }
+
+        @Get()
+        findAll(): Promise<Cat[] | null> {
+          return Promise.resolve(null);
+        }
+
+        @Get('first')
+        findFirst(): Cat | null | undefined {
+          return undefined;
+        }
+      }
+    `;
+
+    const result = ts.transpileModule(controllerText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({}, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: require("./cats.controller").Cat })\n], CatsController.prototype, "findOne"`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: [require("./cats.controller").Cat] })\n], CatsController.prototype, "findAll"`
+    );
+    expect(result.outputText).toContain(
+      `openapi.ApiResponse({ status: 200, type: require("./cats.controller").Cat })\n], CatsController.prototype, "findFirst"`
+    );
+  });
+
+  it('should resolve Temporal response types to Object when the runtime has no global Temporal', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(appControllerTemporalText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({}, fakeProgram)]
+      }
+    });
+
+    // `@ApiResponse()` arguments are evaluated when the module loads. Runs the
+    // emitted module with `Temporal` bound to the given value, so the global
+    // (present or not in this Node.js version) plays no part.
+    const loadResponseTypes = (temporal: unknown) => {
+      const types: unknown[] = [];
+      const decorator = () => () => undefined;
+      const modules: Record<string, unknown> = {
+        '@nestjs/common': { Controller: decorator, Get: decorator },
+        '@nestjs/swagger': {
+          ApiResponse: (response: { type: unknown }) => {
+            types.push(response.type);
+            return () => undefined;
+          }
+        }
+      };
+      new Function(
+        'exports',
+        'require',
+        '__decorate',
+        'Temporal',
+        result.outputText
+      )(
+        {},
+        (id: string) => modules[id],
+        () => undefined,
+        temporal
+      );
+      return types;
+    };
+
+    expect(loadResponseTypes(undefined)).toEqual([[Object], Object]);
+
+    const Temporal = {
+      Instant: class Instant {},
+      PlainDate: class PlainDate {}
+    };
+    expect(loadResponseTypes(Temporal)).toEqual([
+      [Temporal.PlainDate],
+      Temporal.Instant
+    ]);
+
+    expect(result.outputText).toContain(
+      'openapi.ApiResponse({ status: 200, type: [typeof Temporal !== "undefined" ? Temporal.PlainDate : Object] })'
+    );
+    expect(result.outputText).toContain(
+      'openapi.ApiResponse({ status: 200, type: typeof Temporal !== "undefined" ? Temporal.Instant : Object })'
     );
   });
 });

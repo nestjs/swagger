@@ -110,7 +110,7 @@ describe('StandardSchemaOpenApiConverter', () => {
     });
   });
 
-  it('should skip and warn about a function-shaped standard schema that cannot produce OpenAPI 3.0', () => {
+  it('should skip and warn about a function-shaped standard schema that cannot produce OpenAPI 3.0 or draft-2020-12', () => {
     const warnSpy = vi
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => {});
@@ -137,7 +137,7 @@ describe('StandardSchemaOpenApiConverter', () => {
     }
   });
 
-  it('should rethrow when an object-shaped standard schema cannot produce OpenAPI 3.0', () => {
+  it('should rethrow when an object-shaped standard schema cannot produce OpenAPI 3.0 or draft-2020-12', () => {
     const schema = {
       '~standard': {
         version: 1,
@@ -154,6 +154,409 @@ describe('StandardSchemaOpenApiConverter', () => {
     expect(() => converter.convert(schema)).toThrow(
       'Unsupported target: openapi-3.0'
     );
+  });
+
+  it('should keep using OpenAPI 3.0 when the vendor can produce it', () => {
+    const schema = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: (value: unknown) => ({ value }),
+        jsonSchema: {
+          input: ({ target }: { target: string }) =>
+            target === 'openapi-3.0'
+              ? { type: 'string', nullable: true }
+              : { type: ['string', 'null'], description: target }
+        }
+      }
+    };
+
+    expect(converter.convert(schema)).toEqual({
+      schema: { type: 'string', nullable: true },
+      components: {}
+    });
+  });
+
+  it('should convert draft-2020-12 when the vendor cannot produce OpenAPI 3.0', () => {
+    // What Effect's `Schema.toStandardJSONSchemaV1` returns for a pet.
+    const schema = createDraft202012Schema({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        coordinates: {
+          type: 'array',
+          prefixItems: [{ type: 'number' }, { type: 'number' }],
+          minItems: 2,
+          maxItems: 2
+        },
+        kind: { type: 'string', enum: ['dog'] },
+        nickname: { type: 'string' },
+        notes: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+        owner: { $ref: '#/$defs/Owner' },
+        weight: { type: 'number', exclusiveMinimum: 0 }
+      },
+      required: ['coordinates', 'kind', 'notes', 'owner', 'weight'],
+      additionalProperties: true,
+      $defs: {
+        Owner: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+          additionalProperties: true
+        }
+      }
+    });
+
+    expect(converter.convert(schema)).toEqual({
+      schema: {
+        type: 'object',
+        properties: {
+          coordinates: {
+            type: 'array',
+            items: { type: 'number' },
+            minItems: 2,
+            maxItems: 2
+          },
+          kind: { type: 'string', enum: ['dog'] },
+          nickname: { type: 'string' },
+          notes: { type: 'string', nullable: true },
+          owner: { $ref: '#/components/schemas/Owner' },
+          weight: { type: 'number', minimum: 0, exclusiveMinimum: true }
+        },
+        required: ['coordinates', 'kind', 'notes', 'owner', 'weight'],
+        additionalProperties: true
+      },
+      components: {
+        Owner: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+          additionalProperties: true
+        }
+      }
+    });
+  });
+
+  it('should convert draft-2020-12 type arrays and null members to nullable', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        age: { type: ['integer', 'string'] },
+        label: { not: { type: ['string', 'null'] } },
+        name: { type: ['string', 'null'] },
+        note: {
+          anyOf: [{ $ref: '#/$defs/notes~1Note' }, { type: 'null' }]
+        },
+        owner: {
+          anyOf: [{ $ref: '#/$defs/Owner' }, { type: 'null' }],
+          description: 'The owner'
+        },
+        status: { type: ['string', 'null'], enum: ['lost', null] },
+        tag: { type: ['integer', 'string', 'null'] },
+        weight: {
+          oneOf: [{ type: 'number' }, { type: 'string' }, { type: 'null' }]
+        }
+      },
+      $defs: {
+        'notes/Note': { type: 'object' },
+        Owner: { type: 'object' }
+      }
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        age: { anyOf: [{ type: 'integer' }, { type: 'string' }] },
+        label: { not: { type: 'string', nullable: true } },
+        name: { type: 'string', nullable: true },
+        note: {
+          type: 'object',
+          nullable: true,
+          allOf: [{ $ref: '#/components/schemas/notes~1Note' }]
+        },
+        owner: {
+          type: 'object',
+          nullable: true,
+          description: 'The owner',
+          allOf: [{ $ref: '#/components/schemas/Owner' }]
+        },
+        status: { type: 'string', nullable: true, enum: ['lost', null] },
+        tag: {
+          anyOf: [{ type: 'integer', nullable: true }, { type: 'string' }]
+        },
+        weight: {
+          oneOf: [{ type: 'number', nullable: true }, { type: 'string' }]
+        }
+      }
+    });
+  });
+
+  it('should convert draft-2020-12 null-only schemas to a nullable type limited to null', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        parent: { type: 'null', description: 'No parent for the root entry' },
+        child: { type: ['null'], enum: [null, 'ignored'] },
+        impossible: { type: 'null', enum: ['non-null'] },
+        comment: { type: ['string', 'null'] }
+      }
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        parent: {
+          type: 'string',
+          nullable: true,
+          enum: [null],
+          description: 'No parent for the root entry'
+        },
+        child: { type: 'string', nullable: true, enum: [null] },
+        impossible: { not: {} },
+        comment: { type: 'string', nullable: true }
+      }
+    });
+  });
+
+  it('should convert draft-2020-12 numeric exclusive bounds, keeping the stricter bound', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        age: { type: 'integer', minimum: 1, exclusiveMinimum: 0 },
+        price: {
+          type: 'number',
+          minimum: 5,
+          exclusiveMinimum: 5,
+          maximum: 10,
+          exclusiveMaximum: 20
+        },
+        weight: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 100 }
+      }
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        age: { type: 'integer', minimum: 1 },
+        price: {
+          type: 'number',
+          minimum: 5,
+          exclusiveMinimum: true,
+          maximum: 10
+        },
+        weight: {
+          type: 'number',
+          minimum: 0,
+          exclusiveMinimum: true,
+          maximum: 100,
+          exclusiveMaximum: true
+        }
+      }
+    });
+  });
+
+  it('should convert draft-2020-12 prefixItems to a single items schema', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        entry: {
+          type: 'array',
+          prefixItems: [{ type: 'string' }, { type: 'integer' }],
+          minItems: 2,
+          maxItems: 2
+        },
+        point: {
+          type: 'array',
+          prefixItems: [{ type: 'number' }, { type: 'number' }],
+          items: false
+        },
+        tags: {
+          type: 'array',
+          prefixItems: [{ type: 'string' }],
+          items: { type: ['integer', 'null'] }
+        }
+      }
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        entry: {
+          type: 'array',
+          items: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+          minItems: 2,
+          maxItems: 2
+        },
+        point: { type: 'array', items: { type: 'number' }, maxItems: 2 },
+        tags: {
+          type: 'array',
+          items: {
+            anyOf: [{ type: 'string' }, { type: 'integer', nullable: true }]
+          }
+        }
+      }
+    });
+  });
+
+  it('should wrap a draft-2020-12 $ref with sibling keywords in allOf', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        owner: { $ref: '#/$defs/Owner', description: 'The owner' }
+      },
+      $defs: { Owner: { type: 'object' } }
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        owner: {
+          description: 'The owner',
+          allOf: [{ $ref: '#/components/schemas/Owner' }]
+        }
+      }
+    });
+  });
+
+  it('should convert draft-2020-12 boolean subschemas to schema objects', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        anything: true,
+        either: { anyOf: [true, { type: 'string' }] },
+        nothing: false,
+        tags: { type: 'array', items: false }
+      },
+      additionalProperties: false
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        anything: {},
+        either: { anyOf: [{}, { type: 'string' }] },
+        nothing: { not: {} },
+        tags: { type: 'array', items: { not: {} } }
+      },
+      additionalProperties: false
+    });
+  });
+
+  it('should convert draft-2020-12 base64 content to the byte format', () => {
+    const schema = createDraft202012Schema({
+      type: 'string',
+      contentEncoding: 'base64',
+      contentMediaType: 'image/png'
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'string',
+      format: 'byte'
+    });
+  });
+
+  it('should drop draft-2020-12 keywords that OpenAPI 3.0 does not have', () => {
+    const schema = createDraft202012Schema({
+      $id: 'https://example.com/pet',
+      $comment: 'A pet',
+      type: 'object',
+      properties: { name: { type: 'string' } },
+      dependentRequired: { name: ['kind'] },
+      if: { required: ['name'] },
+      then: { required: ['kind'] },
+      else: { required: [] },
+      patternProperties: { '^x-': { type: 'string' } },
+      propertyNames: { maxLength: 10 },
+      unevaluatedProperties: false,
+      'x-pet': true
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: { name: { type: 'string' } },
+      'x-pet': true
+    });
+  });
+
+  it('should convert draft-2020-12 definitions into components', () => {
+    const schema = createDraft202012Schema({
+      $ref: '#/$defs/Owner',
+      $defs: {
+        Address: {
+          type: 'object',
+          properties: {
+            lines: {
+              type: 'array',
+              prefixItems: [{ type: 'string' }],
+              items: false
+            }
+          }
+        },
+        Owner: {
+          type: 'object',
+          properties: {
+            address: { $ref: '#/$defs/Address', description: 'Home' },
+            phone: { type: ['string', 'null'] }
+          }
+        }
+      }
+    });
+
+    expect(converter.convert(schema)).toEqual({
+      schema: { $ref: '#/components/schemas/Owner' },
+      components: {
+        Address: {
+          type: 'object',
+          properties: {
+            lines: { type: 'array', items: { type: 'string' }, maxItems: 1 }
+          }
+        },
+        Owner: {
+          type: 'object',
+          properties: {
+            address: {
+              description: 'Home',
+              allOf: [{ $ref: '#/components/schemas/Address' }]
+            },
+            phone: { type: 'string', nullable: true }
+          }
+        }
+      }
+    });
+  });
+
+  it('should keep draft-2020-12 const, default, enum and examples values as they are', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        link: {
+          type: 'object',
+          const: { $ref: 'notes/1', label: 'First note' },
+          default: { $ref: 'notes/2', type: ['string', 'null'] },
+          examples: [{ prefixItems: [true], exclusiveMinimum: 0 }]
+        },
+        shape: {
+          type: 'object',
+          enum: [{ anyOf: [{ type: 'null' }] }, { contentEncoding: 'base64' }]
+        }
+      }
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        link: {
+          type: 'object',
+          enum: [{ $ref: 'notes/1', label: 'First note' }],
+          default: { $ref: 'notes/2', type: ['string', 'null'] },
+          example: { prefixItems: [true], exclusiveMinimum: 0 }
+        },
+        shape: {
+          type: 'object',
+          enum: [{ anyOf: [{ type: 'null' }] }, { contentEncoding: 'base64' }]
+        }
+      }
+    });
   });
 
   it('should convert zod standard schemas', () => {
@@ -718,6 +1121,75 @@ describe('StandardSchemaOpenApiConverter', () => {
       required: ['const', 'examples', 'name']
     });
   });
+
+  it('should keep default and example values that are not plain objects as they are', () => {
+    class MailSettings {
+      host = 'smtp.example.com';
+      password = 'secret';
+
+      toJSON() {
+        return { host: this.host };
+      }
+    }
+    const settings = new MailSettings();
+    const createdAt = new Date('2024-01-01T00:00:00.000Z');
+
+    const converted = converter.convert({
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: (value: unknown) => ({ value }),
+        jsonSchema: {
+          input: () => ({
+            type: 'object',
+            properties: {
+              mail: { $ref: '#/$defs/Mail' },
+              createdAt: {
+                type: 'string',
+                default: createdAt,
+                examples: [createdAt]
+              },
+              nested: { type: 'object', default: { mail: settings } }
+            },
+            $defs: {
+              Mail: { type: 'object', default: settings, enum: [settings] }
+            }
+          })
+        }
+      }
+    });
+
+    const schema = converted?.schema as any;
+    expect(schema.properties.createdAt.default).toBe(createdAt);
+    expect(schema.properties.createdAt.example).toBe(createdAt);
+    expect(schema.properties.nested.default.mail).toBe(settings);
+    expect(converted?.components.Mail.default).toBe(settings);
+    expect(converted?.components.Mail.enum?.[0]).toBe(settings);
+    expect(JSON.parse(JSON.stringify(converted))).toEqual({
+      schema: {
+        type: 'object',
+        properties: {
+          mail: { $ref: '#/components/schemas/Mail' },
+          createdAt: {
+            type: 'string',
+            default: '2024-01-01T00:00:00.000Z',
+            example: '2024-01-01T00:00:00.000Z'
+          },
+          nested: {
+            type: 'object',
+            default: { mail: { host: 'smtp.example.com' } }
+          }
+        }
+      },
+      components: {
+        Mail: {
+          type: 'object',
+          default: { host: 'smtp.example.com' },
+          enum: [{ host: 'smtp.example.com' }]
+        }
+      }
+    });
+  });
 });
 
 const testStandardSchemaConverter: StandardSchemaConverter = (
@@ -768,3 +1240,25 @@ function isZodStandardSchema(schema: unknown): schema is ZodType {
 function isValibotStandardSchema(schema: unknown): schema is ValibotSchema {
   return hasVendor(schema, 'valibot');
 }
+
+/**
+ * A function-shaped standard schema whose vendor, like Effect's, only
+ * produces the JSON Schema targets and throws for `openapi-3.0`.
+ */
+const createDraft202012Schema = (jsonSchema: Record<string, unknown>) =>
+  Object.assign((value: unknown) => value, {
+    '~standard': {
+      version: 1,
+      vendor: 'test',
+      validate: (value: unknown) => ({ value }),
+      jsonSchema: {
+        input: ({ target }: { target: string }) => {
+          if (target !== 'draft-2020-12') {
+            throw new Error(`Unsupported target: ${target}`);
+          }
+
+          return jsonSchema;
+        }
+      }
+    }
+  });

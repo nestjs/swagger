@@ -29,6 +29,7 @@ import mapValues from 'es-toolkit/compat/mapValues';
 import omit from 'es-toolkit/compat/omit';
 import omitBy from 'es-toolkit/compat/omitBy';
 import pick from 'es-toolkit/compat/pick';
+import uniq from 'es-toolkit/compat/uniq';
 import { parse, Wildcard } from 'path-to-regexp';
 import { DECORATORS } from './constants.js';
 import {
@@ -67,8 +68,12 @@ import {
 } from './interfaces/open-api-spec.interface.js';
 import { StandardSchemaConverter } from './interfaces/swagger-document-options.interface.js';
 import { MimetypeContentWrapper } from './services/mimetype-content-wrapper.js';
-import { ResponseObjectFactory } from './services/response-object-factory.js';
+import {
+  FactoriesNeededByResponseFactory,
+  ResponseObjectFactory
+} from './services/response-object-factory.js';
 import { SchemaObjectFactory } from './services/schema-object-factory.js';
+import { getClassExtensions } from './utils/get-class-extensions.util.js';
 import { isBodyParameter } from './utils/is-body-parameter.util.js';
 import { isSameParameter } from './utils/is-same-parameter.util.js';
 import { mergeAndUniq } from './utils/merge-and-uniq.util.js';
@@ -165,16 +170,8 @@ export class SwaggerExplorer {
           null,
           this.schemas,
           this.responseObjectFactory,
-          {
-            operationId: this.operationIdFactory,
-            operationVersion: (controller: Function, method: Function) =>
-              this.getLinkedOperationVersion(
-                controller,
-                method,
-                applicationConfig.getVersioning()
-              ),
-            linkName: this.linkNameFactory
-          }
+          this.options.globalResponses ?? {},
+          this.getResponseFactories(applicationConfig)
         )
       ]
     };
@@ -222,9 +219,13 @@ export class SwaggerExplorer {
     if (isEmpty(methodNames)) {
       return [];
     }
-    const globalMetadata = this.exploreGlobalMetadata(metatype, {
-      autoTagControllers: options.autoTagControllers
-    });
+    const globalMetadata = this.exploreGlobalMetadata(
+      metatype,
+      applicationConfig,
+      {
+        autoTagControllers: options.autoTagControllers
+      }
+    );
     const ctrlExtraModels = exploreGlobalApiExtraModelsMetadata(metatype);
     this.registerExtraModels(ctrlExtraModels);
 
@@ -343,6 +344,7 @@ export class SwaggerExplorer {
 
   private exploreGlobalMetadata(
     metatype: Type<unknown>,
+    applicationConfig: ApplicationConfig,
     options: {
       autoTagControllers?: boolean;
     }
@@ -354,7 +356,8 @@ export class SwaggerExplorer {
         null,
         this.schemas,
         this.responseObjectFactory,
-        this.options.globalResponses ?? {}
+        this.options.globalResponses ?? {},
+        this.getResponseFactories(applicationConfig)
       ),
       exploreGlobalApiHeaderMetadata,
       exploreGlobalApiCallbacksMetadata.bind(
@@ -400,7 +403,17 @@ export class SwaggerExplorer {
       DECORATORS.API_WEBHOOK,
       method
     ) as string | boolean | undefined;
-    const isWebhook = Boolean(webhookMetadata);
+    // An unnamed webhook is keyed by its method name, unless a webhook of
+    // another handler has that key too.
+    const webhook = !webhookMetadata
+      ? {}
+      : typeof webhookMetadata === 'string'
+        ? { isWebhook: true, webhookName: webhookMetadata }
+        : {
+            isWebhook: true,
+            webhookName: method.name,
+            qualifiedWebhookName: `${instance.constructor?.name || ''}_${method.name}`
+          };
 
     const methodVersion: VersionValue | undefined = Reflect.getMetadata(
       VERSION_METADATA,
@@ -435,7 +448,7 @@ export class SwaggerExplorer {
       allRoutePaths.map((routePath, index) => {
         const fullPath = this.validateRoutePath(routePath);
         const apiExtension = {
-          ...Reflect.getMetadata(DECORATORS.API_EXTENSION, metatype),
+          ...getClassExtensions(metatype),
           ...Reflect.getMetadata(DECORATORS.API_EXTENSION, method)
         };
         const pathVersion = versions.find(
@@ -474,15 +487,7 @@ export class SwaggerExplorer {
           return validMethods.map((requestMethod) => ({
             method: requestMethod,
             path: fullPath === '' ? '/' : fullPath,
-            ...(isWebhook
-              ? {
-                  isWebhook: true,
-                  webhookName:
-                    typeof webhookMetadata === 'string'
-                      ? webhookMetadata
-                      : method.name
-                }
-              : {}),
+            ...webhook,
             operationId: `${this.getOperationId(
               instance,
               methodKey,
@@ -495,15 +500,7 @@ export class SwaggerExplorer {
         return {
           method: RequestMethod[requestMethod].toLowerCase(),
           path: fullPath === '' ? '/' : fullPath,
-          ...(isWebhook
-            ? {
-                isWebhook: true,
-                webhookName:
-                  typeof webhookMetadata === 'string'
-                    ? webhookMetadata
-                    : method.name
-              }
-            : {}),
+          ...webhook,
           operationId: this.getOperationId(
             instance,
             methodKey,
@@ -525,6 +522,21 @@ export class SwaggerExplorer {
       methodKey,
       version
     );
+  }
+
+  private getResponseFactories(
+    applicationConfig: ApplicationConfig
+  ): FactoriesNeededByResponseFactory {
+    return {
+      operationId: this.operationIdFactory,
+      operationVersion: (controller: Function, method: Function) =>
+        this.getLinkedOperationVersion(
+          controller,
+          method,
+          applicationConfig.getVersioning()
+        ),
+      linkName: this.linkNameFactory
+    };
   }
 
   /**
@@ -644,6 +656,10 @@ export class SwaggerExplorer {
         const globalValue = metadata[key];
         if (metadata.depth) {
           return this.deepMergeMetadata(globalValue, value, metadata.depth);
+        }
+        // A tag of both the controller and the method is listed once
+        if (key === 'tags') {
+          return uniq(this.mergeValues(globalValue, value) as string[]);
         }
         return this.mergeValues(globalValue, value);
       };

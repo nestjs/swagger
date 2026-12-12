@@ -4,7 +4,7 @@ executors:
   node:
     working_directory: ~/nest
     docker:
-      - image: cimg/node:26.13.1
+      - image: cimg/node:26.14.0
 
 commands:
   install-deps:
