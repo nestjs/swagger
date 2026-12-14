@@ -81,6 +81,7 @@ import {
   readonlyArrayDtoText,
   readonlyArrayDtoTextTranspiled
 } from './fixtures/readonly-array.dto';
+import { tupleDtoText, tupleDtoTextTranspiled } from './fixtures/tuple.dto';
 import {
   inlineObjectArrayDtoText,
   inlineObjectArrayDtoTextTranspiled
@@ -709,6 +710,33 @@ describe('API model properties', () => {
       }
     });
     expect(result.outputText).toEqual(readonlyArrayDtoTextTranspiled);
+  });
+
+  it('should type tuples as arrays of their element type', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'tuple.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(tupleDtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [
+          before(
+            { introspectComments: true, classValidatorShim: true },
+            fakeProgram
+          )
+        ]
+      }
+    });
+    expect(result.outputText).toEqual(tupleDtoTextTranspiled);
   });
 
   it('should type inline object arrays written with Array or readonly', () => {

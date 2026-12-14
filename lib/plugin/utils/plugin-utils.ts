@@ -17,7 +17,8 @@ import {
   isNumber,
   isString,
   isStringLiteral,
-  isStringMapping
+  isStringMapping,
+  isTuple
 } from './ast-utils.js';
 
 // The plugin is emitted as ESM, where the CommonJS `require` is not in scope.
@@ -85,8 +86,14 @@ export function getTypeReferenceAsString(
   arrayDepth?: number;
   type?: ts.Type;
 } {
-  if (isArray(type)) {
-    const arrayType = getTypeArguments(type)[0];
+  // A tuple is documented as an array of its element type (`[number, number]`
+  // as `number[]`); elements of different types make that type a union.
+  const arrayType = isArray(type)
+    ? getTypeArguments(type)[0]
+    : isTuple(type)
+      ? typeChecker.getIndexTypeOfType(type, ts.IndexKind.Number)
+      : undefined;
+  if (arrayType) {
     const {
       typeName,
       arrayDepth: depth,
