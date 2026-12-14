@@ -837,6 +837,12 @@ export class ControllerClassVisitor extends AbstractFileVisitor {
     if (hasPropertyKey('type', existingProperties)) {
       return undefined;
     }
+    // The value a @Redirect() handler returns sets the location of the
+    // redirect; it is not the body of the response
+    const decorators = ts.canHaveDecorators(node) && ts.getDecorators(node);
+    if (getDecoratorOrUndefinedByNames(['Redirect'], decorators, factory)) {
+      return undefined;
+    }
     const signature = typeChecker.getSignatureFromDeclaration(node);
     const type = typeChecker.getReturnTypeOfSignature(signature);
     if (!type) {
@@ -876,6 +882,17 @@ export class ControllerClassVisitor extends AbstractFileVisitor {
 
   getStatusCodeIdentifier(factory: ts.NodeFactory, node: ts.MethodDeclaration) {
     const decorators = ts.canHaveDecorators(node) && ts.getDecorators(node);
+    const redirectDecorator = getDecoratorOrUndefinedByNames(
+      ['Redirect'],
+      decorators,
+      factory
+    );
+    if (redirectDecorator) {
+      // Nest answers with the status code passed to @Redirect(), or 302, and
+      // ignores @HttpCode() for the redirect
+      const statusCode = getDecoratorArguments(redirectDecorator)[1];
+      return statusCode ?? factory.createIdentifier('302');
+    }
     const httpCodeDecorator = getDecoratorOrUndefinedByNames(
       ['HttpCode'],
       decorators,
