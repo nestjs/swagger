@@ -12,7 +12,7 @@ import {
 
 describe('SwaggerModule response links', () => {
   class UserDto {
-    @ApiProperty()
+    @ApiProperty({ name: 'user_id' })
     id: string;
   }
 
@@ -59,6 +59,13 @@ describe('SwaggerModule response links', () => {
         (link: any) => link.operationId
       )
     ).toEqual(['UsersController_listPosts']);
+    expect(response).toMatchObject({
+      links: {
+        UsersController_listPosts_from_id: {
+          parameters: { userId: '$response.body#/user_id' }
+        }
+      }
+    });
   });
 
   it('does not add the links of a subclass to its parent class', () => {
