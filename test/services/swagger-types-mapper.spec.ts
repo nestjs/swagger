@@ -206,6 +206,35 @@ describe('SwaggerTypesMapper', () => {
       });
     });
 
+    it('should keep an explicit item constraint when merging array parameter options', () => {
+      const schema = { type: 'array', items: { type: 'string', minLength: 7 } };
+      const params = [
+        {
+          name: 'tags',
+          in: 'query',
+          required: false,
+          schema,
+          minLength: 2,
+          maxLength: 8,
+          maxItems: 3
+        }
+      ];
+
+      const [result] = mapper.mapParamTypes(params as any);
+
+      expect(result).toEqual({
+        name: 'tags',
+        in: 'query',
+        required: false,
+        schema: {
+          type: 'array',
+          maxItems: 3,
+          items: { type: 'string', minLength: 7, maxLength: 8 }
+        }
+      });
+      expect(schema.items).toEqual({ type: 'string', minLength: 7 });
+    });
+
     it('should move numeric constraints of array parameters to the items', () => {
       const params = [
         {

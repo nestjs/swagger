@@ -24,6 +24,18 @@ type KeysToRemove =
   | 'selfRequired';
 
 export class SwaggerTypesMapper {
+  private readonly arrayItemModifierKeys: Array<keyof SchemaObject> = [
+    'exclusiveMaximum',
+    'exclusiveMinimum',
+    'format',
+    'maximum',
+    'maxLength',
+    'minimum',
+    'minLength',
+    'multipleOf',
+    'pattern'
+  ];
+
   private readonly keysToRemove: Array<KeysToRemove> = [
     'isArray',
     'enum',
@@ -160,17 +172,6 @@ export class SwaggerTypesMapper {
     param: (ParamWithTypeMetadata & SchemaObject) | BaseParameterObject,
     keysToRemove: KeysToRemove[]
   ) {
-    const itemsModifierKeys = [
-      'exclusiveMaximum',
-      'exclusiveMinimum',
-      'format',
-      'maximum',
-      'maxLength',
-      'minimum',
-      'minLength',
-      'multipleOf',
-      'pattern'
-    ];
     const explicitItems = (param as SchemaObject).items;
     const items = omitBy(
       {
@@ -180,11 +181,11 @@ export class SwaggerTypesMapper {
       },
       isUndefined
     );
-    const modifierProperties = pick(param, itemsModifierKeys);
+    const modifierProperties = pick(param, this.arrayItemModifierKeys);
     return {
       ...omit(param, keysToRemove),
       schema: {
-        ...omit(this.getSchemaOptions(param), [...itemsModifierKeys]),
+        ...omit(this.getSchemaOptions(param), this.arrayItemModifierKeys),
         type: 'array',
         items: explicitItems
           ? { ...explicitItems, ...modifierProperties }
@@ -259,6 +260,30 @@ export class SwaggerTypesMapper {
     schema: SchemaObject | ReferenceObject,
     param: Record<string, any>
   ): SchemaObject | ReferenceObject {
+    let options = this.getSchemaOptions(param);
+    if (
+      'type' in schema &&
+      schema.type === 'array' &&
+      schema.items &&
+      typeof schema.items === 'object'
+    ) {
+      const { items } = schema;
+      const itemOptions = omitBy(
+        pick(options, this.arrayItemModifierKeys),
+        (_, key) => (items as Record<string, any>)[key] !== undefined
+      );
+      options = omit(options, this.arrayItemModifierKeys);
+      if (Object.keys(itemOptions).length > 0) {
+        const annotatedItems = { ...items, ...itemOptions };
+        schema = {
+          ...schema,
+          items:
+            '$ref' in annotatedItems
+              ? wrapRefInAllOf(annotatedItems)
+              : annotatedItems
+        };
+      }
+    }
     const structuralKeys: Array<keyof SchemaObject> = [
       'type',
       'items',
@@ -272,7 +297,7 @@ export class SwaggerTypesMapper {
       'discriminator'
     ];
     const annotations = omitBy(
-      omit(this.getSchemaOptions(param), structuralKeys),
+      omit(options, structuralKeys),
       (_, key) => (schema as Record<string, any>)[key] !== undefined
     );
     const paramAllOf: Array<SchemaObject | ReferenceObject> = Array.isArray(
