@@ -105,13 +105,15 @@ export default async () => {
                 required: true,
                 type: () => Number,
                 default: 5,
-                minimum: 1
+                minimum: 0,
+                exclusiveMinimum: true
               },
               negative: {
                 required: true,
                 type: () => Number,
                 default: -1,
-                maximum: -1
+                maximum: 0,
+                exclusiveMaximum: true
               },
               lengthMin: {
                 required: true,
