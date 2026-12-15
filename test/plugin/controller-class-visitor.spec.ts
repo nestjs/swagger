@@ -58,6 +58,10 @@ import {
   appControllerParamEnumTextTranspiled
 } from './fixtures/app.controller-param-enum';
 import { appControllerTemporalText } from './fixtures/app.controller-temporal';
+import {
+  appControllerRedirectText,
+  appControllerRedirectTextTranspiled
+} from './fixtures/app.controller-redirect';
 
 describe('Controller methods', () => {
   it('should add response based on the return value (spaces)', () => {
@@ -416,6 +420,27 @@ export class AppController {
       }
     });
     expect(result.outputText).toEqual(appControllerPromisePrefixTextTranspiled);
+  });
+
+  it('should add the status code of @Redirect() without a response type', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(appControllerRedirectText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: false }, fakeProgram)]
+      }
+    });
+    expect(result.outputText).toEqual(appControllerRedirectTextTranspiled);
   });
 
   it('should emit @ApiParam({ enum }) for @Param with a literal-union type', () => {

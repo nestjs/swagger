@@ -5,9 +5,12 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Query,
+  Redirect,
   RequestMapping,
   RequestMethod,
   Type,
@@ -3043,6 +3046,42 @@ describe('SwaggerExplorer', () => {
         }
       });
       expect(routes[0].responses['200']).toBeDefined();
+    });
+  });
+
+  describe('when @Redirect() is used', () => {
+    @Controller('links')
+    class RedirectController {
+      @Get('docs')
+      @Redirect('https://docs.nestjs.com')
+      docs() {}
+
+      @Get('moved')
+      @Redirect('/new', HttpStatus.MOVED_PERMANENTLY)
+      moved() {}
+
+      @Post('login')
+      @HttpCode(HttpStatus.OK)
+      @Redirect('/home', HttpStatus.SEE_OTHER)
+      login() {}
+    }
+
+    it('should document the status code of the redirect', () => {
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new RedirectController(),
+          metatype: RedirectController
+        } as InstanceWrapper<RedirectController>,
+        new ApplicationConfig(),
+        { modulePath: 'modulePath', globalPrefix: 'globalPrefix' }
+      );
+
+      expect(routes.map((route) => Object.keys(route.responses))).toEqual([
+        ['302'],
+        ['301'],
+        ['303']
+      ]);
     });
   });
 
