@@ -83,6 +83,10 @@ import {
 } from './fixtures/readonly-array.dto';
 import { tupleDtoText, tupleDtoTextTranspiled } from './fixtures/tuple.dto';
 import {
+  positiveNegativeDtoText,
+  positiveNegativeDtoTextTranspiled
+} from './fixtures/positive-negative.dto';
+import {
   inlineObjectArrayDtoText,
   inlineObjectArrayDtoTextTranspiled
 } from './fixtures/inline-object-array.dto';
@@ -737,6 +741,28 @@ describe('API model properties', () => {
       }
     });
     expect(result.outputText).toEqual(tupleDtoTextTranspiled);
+  });
+
+  it('should document @IsPositive() and @IsNegative() as exclusive bounds of 0', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'positive-negative.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(positiveNegativeDtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ classValidatorShim: true }, fakeProgram)]
+      }
+    });
+    expect(result.outputText).toEqual(positiveNegativeDtoTextTranspiled);
   });
 
   it('should type inline object arrays written with Array or readonly', () => {

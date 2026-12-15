@@ -1,7 +1,8 @@
 import { HttpStatus, RequestMethod, Type } from '@nestjs/common';
 import {
   HTTP_CODE_METADATA,
-  METHOD_METADATA
+  METHOD_METADATA,
+  REDIRECT_METADATA
 } from '@nestjs/common/constants.js';
 import { isEmpty } from '@nestjs/common/utils/shared.utils.js';
 import mapValues from 'es-toolkit/compat/mapValues';
@@ -103,6 +104,12 @@ export const exploreApiResponseMetadata = (
 };
 
 const getStatusCode = (method: Function) => {
+  // Nest answers with the status code passed to @Redirect(), or 302, and
+  // ignores @HttpCode() for the redirect
+  const redirect = Reflect.getMetadata(REDIRECT_METADATA, method);
+  if (redirect) {
+    return redirect.statusCode ?? HttpStatus.FOUND;
+  }
   const status = Reflect.getMetadata(HTTP_CODE_METADATA, method);
   if (status) {
     return status;
