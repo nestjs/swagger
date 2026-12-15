@@ -229,10 +229,11 @@ describe('plugin-utils', () => {
         new URL('./fixtures/exports-map-package', import.meta.url)
       );
       const fileName = join(projectDir, 'src', 'cjs', 'locale.dto.ts');
-      const typeReference = `import("${join(
-        projectDir,
-        'node_modules/@acme/shared/build/locale/locale'
-      )}").Locale`;
+      // The TypeScript checker prints forward slashes even on Windows.
+      const declarationPath = convertPath(
+        join(projectDir, 'node_modules/@acme/shared/build/locale/locale')
+      );
+      const typeReference = `import("${declarationPath}").Locale`;
       const localeImport = {
         specifier: '@acme/shared/locale',
         declaredName: 'Locale',
