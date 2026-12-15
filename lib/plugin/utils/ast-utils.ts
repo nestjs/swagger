@@ -21,6 +21,7 @@ import {
   TypeFlags,
   TypeFormatFlags,
   TypeNode,
+  TypeReference,
   UnionTypeNode
 } from 'typescript';
 import { isDynamicallyAdded } from './plugin-utils.js';
@@ -47,6 +48,19 @@ export function isArray(type: Type) {
   return (
     (name === 'Array' || name === 'ReadonlyArray') &&
     getTypeArguments(type).length === 1
+  );
+}
+
+/**
+ * Whether `type` is a tuple, such as `[number, number]` or
+ * `readonly [lat: number, lng: number]`.
+ */
+export function isTuple(type: Type) {
+  const target = (type as TypeReference).target;
+  return (
+    hasObjectFlag(type, ObjectFlags.Reference) &&
+    !!target &&
+    hasObjectFlag(target, ObjectFlags.Tuple)
   );
 }
 
