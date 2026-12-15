@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { isHexadecimal, isHexColor } from 'class-validator';
+import { contains, isHexadecimal, isHexColor } from 'class-validator';
 import * as ts from 'typescript';
 import { before } from '../../lib/plugin/compiler-plugin';
 import { pluginDebugLogger } from '../../lib/plugin/plugin-debug-logger';
@@ -812,6 +812,53 @@ export class HexDto {
     const hexValues = ['deadbeef', 'DEADBEEF', '0xff', '0XFF', '0hAb', '0xg'];
     for (const hex of hexValues) {
       expect(patternOf('hex').test(hex)).toBe(isHexadecimal(hex));
+    }
+  });
+
+  it('should escape the seed of @Contains() in the pattern', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'contains.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(
+      `
+import { Contains } from 'class-validator';
+
+export class ContactDto {
+    @Contains('+1')
+    phone: string;
+    @Contains('.com')
+    email: string;
+}
+`,
+      {
+        compilerOptions: options,
+        fileName: filename,
+        transformers: {
+          before: [before({ classValidatorShim: true }, fakeProgram)]
+        }
+      }
+    );
+    const patternOf = (key: string) =>
+      new RegExp(
+        JSON.parse(
+          result.outputText.match(
+            new RegExp(`${key}: \\{[^}]*pattern: ("[^"]*")`)
+          )[1]
+        )
+      );
+
+    for (const phone of ['+1 555 0100', '1 555 0100']) {
+      expect(patternOf('phone').test(phone)).toBe(contains(phone, '+1'));
+    }
+    for (const email of ['cat@example.com', 'cat@example-com.org']) {
+      expect(patternOf('email').test(email)).toBe(contains(email, '.com'));
     }
   });
 

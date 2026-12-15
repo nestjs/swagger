@@ -123,11 +123,5 @@ export const decoratorsProperties = [
     decorator: 'IsDivisibleBy',
     property: 'multipleOf',
     value: undefined
-  },
-  {
-    mappingType: decoratorsPropertiesMappingType.INDIRECT_ARGUMENT,
-    decorator: 'Contains',
-    property: 'pattern',
-    value: undefined
   }
 ];
