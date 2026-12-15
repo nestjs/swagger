@@ -128,7 +128,7 @@ export class ResponseObjectFactory {
         method: Function,
         parameter: string,
         field: string,
-        pointer = field
+        serializedName?: string
       ) => {
         if (!factories) {
           return;
@@ -142,6 +142,9 @@ export class ResponseObjectFactory {
         // The linked operation keeps the ID given with `@ApiOperation`, if any
         const { operationId } =
           Reflect.getMetadata(DECORATORS.API_OPERATION, method) ?? {};
+        const pointer = serializedName
+          ? serializedName.replace(/~/g, '~0').replace(/\//g, '~1')
+          : field;
 
         links[linkName] = {
           operationId:
@@ -190,9 +193,13 @@ export class ResponseObjectFactory {
           prototype: controllerPrototype
         } = linkedGetterInfo;
 
-        const name = metadata.name || key;
-        const pointer = name.replace(/~/g, '~0').replace(/\//g, '~1');
-        generateLink(controllerPrototype, getter, parameter, key, pointer);
+        generateLink(
+          controllerPrototype,
+          getter,
+          parameter,
+          key,
+          metadata.name || key
+        );
       }
 
       // links defind by @ApiLink
@@ -212,7 +219,21 @@ export class ResponseObjectFactory {
           continue;
         }
 
-        generateLink(controllerPrototype, method, parameter, field);
+        // Explicit nested paths are already JSON Pointer paths.
+        const metadata = field.includes('/')
+          ? undefined
+          : (Reflect.getMetadata(
+              DECORATORS.API_MODEL_PROPERTIES,
+              prototype,
+              field
+            ) as ApiPropertyOptions | undefined);
+        generateLink(
+          controllerPrototype,
+          method,
+          parameter,
+          field,
+          metadata?.name
+        );
       }
 
       if (!isEmpty(links)) {
