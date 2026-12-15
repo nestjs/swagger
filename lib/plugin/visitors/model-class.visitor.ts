@@ -1099,6 +1099,25 @@ export class ModelClassVisitor extends AbstractFileVisitor {
       }
     });
 
+    // @IsPositive() and @IsNegative() accept any number above (below) 0,
+    // fractions included
+    this.addExclusiveBoundByValidationDecorator(
+      factory,
+      'IsPositive',
+      'minimum',
+      'exclusiveMinimum',
+      decorators,
+      assignments
+    );
+    this.addExclusiveBoundByValidationDecorator(
+      factory,
+      'IsNegative',
+      'maximum',
+      'exclusiveMaximum',
+      decorators,
+      assignments
+    );
+
     this.addPropertiesByValidationDecorator(
       factory,
       'Length',
@@ -1202,6 +1221,79 @@ export class ModelClassVisitor extends AbstractFileVisitor {
         }
         return [factory.createPropertyAssignment(propertyKey, assignment)];
       }
+    );
+  }
+
+  /**
+   * Adds the exclusive bound of 0 that `decoratorName` checks, unless the
+   * bound is already set by a @Min() or @Max() of the property, or by its
+   * @ApiProperty(), which would otherwise be made exclusive as well.
+   */
+  private addExclusiveBoundByValidationDecorator(
+    factory: ts.NodeFactory,
+    decoratorName: string,
+    boundKey: 'minimum' | 'maximum',
+    exclusiveKey: 'exclusiveMinimum' | 'exclusiveMaximum',
+    decorators: readonly ts.Decorator[],
+    assignments: ts.PropertyAssignment[]
+  ) {
+    this.addPropertiesByValidationDecorator(
+      factory,
+      decoratorName,
+      decorators,
+      assignments,
+      () => {
+        if (
+          assignments.some(
+            (assignment) =>
+              ts.isIdentifier(assignment.name) &&
+              assignment.name.text === boundKey
+          ) ||
+          this.mayDeclareApiPropertyKey(boundKey, decorators, factory)
+        ) {
+          return [];
+        }
+        return [
+          factory.createPropertyAssignment(
+            boundKey,
+            createPrimitiveLiteral(factory, 0)
+          ),
+          factory.createPropertyAssignment(
+            exclusiveKey,
+            createBooleanLiteral(factory, true)
+          )
+        ];
+      }
+    );
+  }
+
+  /**
+   * Whether the @ApiProperty() of the property sets `key`, or has options
+   * that cannot be read statically and may set it.
+   */
+  private mayDeclareApiPropertyKey(
+    key: string,
+    decorators: readonly ts.Decorator[],
+    factory: ts.NodeFactory
+  ): boolean {
+    const apiPropertyDecorator = getDecoratorOrUndefinedByNames(
+      ['ApiProperty', 'ApiPropertyOptional', 'ApiResponseProperty'],
+      decorators,
+      factory
+    );
+    if (!apiPropertyDecorator) {
+      return false;
+    }
+    const options = head(getDecoratorArguments(apiPropertyDecorator));
+    if (!options) {
+      return false;
+    }
+    if (!ts.isObjectLiteralExpression(options)) {
+      return true;
+    }
+    return options.properties.some(
+      (property) =>
+        ts.isSpreadAssignment(property) || property.name?.getText() === key
     );
   }
 

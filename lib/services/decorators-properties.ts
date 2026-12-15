@@ -36,18 +36,6 @@ export const decoratorsProperties = [
   },
   {
     mappingType: decoratorsPropertiesMappingType.INDIRECT_VALUE,
-    decorator: 'IsPositive',
-    property: 'minimum',
-    value: 1
-  },
-  {
-    mappingType: decoratorsPropertiesMappingType.INDIRECT_VALUE,
-    decorator: 'IsNegative',
-    property: 'maximum',
-    value: -1
-  },
-  {
-    mappingType: decoratorsPropertiesMappingType.INDIRECT_VALUE,
     decorator: 'ArrayUnique',
     property: 'uniqueItems',
     value: true
