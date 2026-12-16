@@ -1,4 +1,5 @@
 import compact from 'es-toolkit/compat/compact';
+import escapeRegExp from 'es-toolkit/compat/escapeRegExp';
 import flatten from 'es-toolkit/compat/flatten';
 import head from 'es-toolkit/compat/head';
 import { posix } from 'path';
@@ -1098,6 +1099,25 @@ export class ModelClassVisitor extends AbstractFileVisitor {
         );
       }
     });
+
+    // @Contains() looks for its seed as plain text, so the characters that
+    // have a meaning in a pattern are escaped
+    this.addPropertiesByValidationDecorator(
+      factory,
+      'Contains',
+      decorators,
+      assignments,
+      (decoratorRef: ts.Decorator) => {
+        const seed = head(getDecoratorArguments(decoratorRef));
+        if (!canReferenceNode(seed, options)) {
+          return [];
+        }
+        const pattern = ts.isStringLiteral(seed)
+          ? createPrimitiveLiteral(factory, escapeRegExp(seed.text))
+          : seed;
+        return [factory.createPropertyAssignment('pattern', pattern)];
+      }
+    );
 
     // @IsPositive() and @IsNegative() accept any number above (below) 0,
     // fractions included
