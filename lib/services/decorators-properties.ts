@@ -98,13 +98,13 @@ export const decoratorsProperties = [
     mappingType: decoratorsPropertiesMappingType.INDIRECT_VALUE,
     decorator: 'IsHexColor',
     property: 'pattern',
-    value: '^#?([0-9A-F]{3}|[0-9A-F]{4}|[0-9A-F]{6}|[0-9A-F]{8})$'
+    value: '^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$'
   },
   {
     mappingType: decoratorsPropertiesMappingType.INDIRECT_VALUE,
     decorator: 'IsHexadecimal',
     property: 'pattern',
-    value: '^(0x|0h)?[0-9A-F]+$'
+    value: '^(0[xXhH])?[0-9A-Fa-f]+$'
   },
   {
     mappingType: decoratorsPropertiesMappingType.INDIRECT_ARGUMENT,

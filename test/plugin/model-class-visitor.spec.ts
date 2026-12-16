@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { isHexadecimal, isHexColor } from 'class-validator';
 import * as ts from 'typescript';
 import { before } from '../../lib/plugin/compiler-plugin';
 import { pluginDebugLogger } from '../../lib/plugin/plugin-debug-logger';
@@ -763,6 +764,55 @@ describe('API model properties', () => {
       }
     });
     expect(result.outputText).toEqual(positiveNegativeDtoTextTranspiled);
+  });
+
+  it('should document @IsHexColor() and @IsHexadecimal() with patterns that ignore case', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'hex.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(
+      `
+import { IsHexadecimal, IsHexColor } from 'class-validator';
+
+export class HexDto {
+    @IsHexColor()
+    color: string;
+    @IsHexadecimal()
+    hex: string;
+}
+`,
+      {
+        compilerOptions: options,
+        fileName: filename,
+        transformers: {
+          before: [before({ classValidatorShim: true }, fakeProgram)]
+        }
+      }
+    );
+    const patternOf = (key: string) =>
+      new RegExp(
+        JSON.parse(
+          result.outputText.match(
+            new RegExp(`${key}: \\{[^}]*pattern: ("[^"]*")`)
+          )[1]
+        )
+      );
+
+    const colors = ['#ff00aa', '#FF00AA', 'Ff00aA', '#abc', '#abcd', '#xyz'];
+    for (const color of colors) {
+      expect(patternOf('color').test(color)).toBe(isHexColor(color));
+    }
+    const hexValues = ['deadbeef', 'DEADBEEF', '0xff', '0XFF', '0hAb', '0xg'];
+    for (const hex of hexValues) {
+      expect(patternOf('hex').test(hex)).toBe(isHexadecimal(hex));
+    }
   });
 
   it('should type inline object arrays written with Array or readonly', () => {
