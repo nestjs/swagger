@@ -85,7 +85,7 @@
     "fastify": "5.12.10",
     "husky": "9.1.7",
     "lerna-changelog": "2.2.0",
-    "lint-staged": "17.7.0",
+    "lint-staged": "17.7.1",
     "openapi-types": "13.1.1",
     "oxlint": "^1.59.0",
     "prettier": "3.10.3",
