@@ -585,6 +585,96 @@ describe('exploreApiParametersMetadata', () => {
     });
   });
 
+  describe('when the path parameters come from a model', () => {
+    it('should document the optional properties of a path model as required', () => {
+      class ArticleParamsDto {
+        @ApiProperty()
+        id: string;
+
+        @ApiProperty({ required: false })
+        slug?: string;
+      }
+
+      class ArticlesController {
+        byParam(@Param() params: ArticleParamsDto) {}
+        byQuery(@Query() query: ArticleParamsDto) {}
+        byHeaders(@Headers() headers: ArticleParamsDto) {}
+
+        @ApiParam({ name: 'slug', required: false })
+        byExplicitParam(@Param() params: ArticleParamsDto) {}
+      }
+
+      const instance = new ArticlesController();
+      const requiredFlags = (method: (...args: any[]) => unknown) =>
+        explore(instance, method)!.parameters.map((parameter) => [
+          parameter.in,
+          parameter.name,
+          parameter.required
+        ]);
+
+      // OpenAPI: "If the parameter location is "path", this property is
+      // REQUIRED and its value MUST be true"
+      expect(requiredFlags(instance.byParam)).toEqual([
+        ['path', 'id', true],
+        ['path', 'slug', true]
+      ]);
+      expect(requiredFlags(instance.byQuery)).toEqual([
+        ['query', 'id', true],
+        ['query', 'slug', false]
+      ]);
+      expect(requiredFlags(instance.byHeaders)).toEqual([
+        ['header', 'id', true],
+        ['header', 'slug', false]
+      ]);
+      // An explicit @ApiParam() is left as it is
+      expect(requiredFlags(instance.byExplicitParam)).toEqual([
+        ['path', 'id', true],
+        ['path', 'slug', false]
+      ]);
+    });
+
+    it('should document the optional properties of a path standard schema as required', () => {
+      class ArticlesController {
+        byParam(
+          @Param({
+            schema: z.strictObject({
+              id: z.string(),
+              slug: z.string().optional()
+            })
+          })
+          params: unknown
+        ) {}
+
+        byQuery(
+          @Query({
+            schema: z.strictObject({
+              id: z.string(),
+              slug: z.string().optional()
+            })
+          })
+          query: unknown
+        ) {}
+      }
+
+      const instance = new ArticlesController();
+      const requiredFlags = (method: (...args: any[]) => unknown) =>
+        explore(instance, method)!.parameters.map((parameter) => [
+          parameter.in,
+          parameter.name,
+          parameter.required
+        ]);
+
+      expect(requiredFlags(instance.byParam)).toEqual([
+        ['path', 'id', true],
+        ['path', 'slug', true]
+      ]);
+      expect(requiredFlags(instance.byQuery)).toEqual([
+        ['query', 'id', true],
+        ['query', 'slug', false]
+      ]);
+    });
+  });
+
   describe('when a model property default holds a model with hidden properties', () => {
     class SearchOptionsDto {
       @ApiProperty()

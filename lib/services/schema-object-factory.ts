@@ -1363,7 +1363,8 @@ export class SchemaObjectFactory {
             {
               ...baseParam,
               name,
-              required: requiredProperties.has(name)
+              // A path parameter is always required in OpenAPI
+              required: baseParam.in === 'path' || requiredProperties.has(name)
             },
             propertySchema as SchemaObject | ReferenceObject
           )
