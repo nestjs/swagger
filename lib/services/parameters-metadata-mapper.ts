@@ -63,7 +63,11 @@ export class ParametersMetadataMapper {
     return {
       ...param,
       ...reflectedParam,
-      name: reflectedParam.name || key
+      name: reflectedParam.name || key,
+      // A path parameter is always required: OpenAPI does not allow
+      // "required: false" there, whatever the property of the class says.
+      ...(param.in === 'path' &&
+        typeof reflectedParam.required === 'boolean' && { required: true })
     };
   }
 }
