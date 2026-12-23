@@ -2,6 +2,7 @@ import { Body, Headers, Param, Query, Type } from '@nestjs/common';
 import 'reflect-metadata';
 import { z } from 'zod';
 import { createSchema } from 'zod-openapi';
+import { ApiBody } from '../../lib/decorators/api-body.decorator';
 import { ApiHideProperty } from '../../lib/decorators/api-hide-property.decorator';
 import { ApiParam } from '../../lib/decorators/api-param.decorator';
 import { ApiProperty } from '../../lib/decorators/api-property.decorator';
@@ -766,6 +767,95 @@ describe('exploreApiParametersMetadata', () => {
       const [parameter] = explore(instance, instance.search)!.parameters;
 
       expect(parameter.schema.default).toEqual('{}');
+    });
+  });
+
+  describe('when a lazy type is declared next to "isArray: true"', () => {
+    class TagDto {
+      @ApiProperty()
+      name: string;
+    }
+
+    class SearchDto {
+      @ApiProperty({ type: () => String, isArray: true })
+      ids: string[];
+
+      @ApiProperty({ type: () => TagDto, isArray: true })
+      tags: TagDto[];
+
+      @ApiProperty({ type: () => [String] })
+      names: string[];
+
+      @ApiProperty({ type: () => TagDto })
+      tag: TagDto;
+    }
+
+    const arrayOfStrings = { type: 'array', items: { type: 'string' } };
+    const arrayOfTags = {
+      type: 'array',
+      items: { $ref: '#/components/schemas/TagDto' }
+    };
+
+    it('should document the properties of a query, path or header model as arrays', () => {
+      class SearchController {
+        byQuery(@Query() search: SearchDto) {}
+        byParam(@Param() search: SearchDto) {}
+        byHeaders(@Headers() search: SearchDto) {}
+      }
+
+      const instance = new SearchController();
+      const schemas = (method: (...args: any[]) => unknown) =>
+        Object.fromEntries(
+          explore(instance, method)!.parameters.map((parameter) => [
+            parameter.name,
+            parameter.schema
+          ])
+        );
+      const expected = {
+        ids: arrayOfStrings,
+        tags: arrayOfTags,
+        names: arrayOfStrings,
+        tag: { $ref: '#/components/schemas/TagDto' }
+      };
+
+      expect(schemas(instance.byQuery)).toEqual(expected);
+      expect(schemas(instance.byParam)).toEqual(expected);
+      expect(schemas(instance.byHeaders)).toEqual(expected);
+    });
+
+    it('should document the same schema as the model does in a body', () => {
+      class SearchController {
+        search(@Query() search: SearchDto) {}
+      }
+
+      const instance = new SearchController();
+      const schemas = {};
+      schemaObjectFactory.exploreModelSchema(SearchDto, schemas);
+
+      for (const parameter of explore(instance, instance.search)!.parameters) {
+        expect(parameter.schema).toEqual(
+          schemas['SearchDto'].properties[parameter.name]
+        );
+      }
+    });
+
+    it('should document an array for @ApiQuery and @ApiBody', () => {
+      class SearchController {
+        @ApiQuery({ name: 'ids', type: () => String, isArray: true })
+        @ApiQuery({ name: 'tags', type: () => TagDto, isArray: true })
+        byQuery() {}
+
+        @ApiBody({ type: () => TagDto, isArray: true })
+        byBody() {}
+      }
+
+      const instance = new SearchController();
+      const [tags, ids] = explore(instance, instance.byQuery)!.parameters;
+      const [body] = explore(instance, instance.byBody)!.parameters;
+
+      expect(ids.schema).toEqual(arrayOfStrings);
+      expect(tags.schema).toEqual(arrayOfTags);
+      expect(body.schema).toEqual(arrayOfTags);
     });
   });
 });
