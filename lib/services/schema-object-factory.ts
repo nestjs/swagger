@@ -69,10 +69,13 @@ export class SchemaObjectFactory {
         }
       }
       if (this.isLazyTypeFunc(param.type)) {
-        [param.type, param.isArray] = getTypeIsArrayTuple(
+        const [type, isArray] = getTypeIsArrayTuple(
           (param.type as Function)(),
           undefined
         ) as [Type<any>, boolean];
+        param.type = type;
+        // "isArray: true" next to the lazy type also makes it an array
+        param.isArray = isArray || param.isArray === true;
       }
       param = this.resolveLazyEnum(param);
       param = this.pickDocumentedParamDefault(param);
