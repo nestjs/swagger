@@ -5749,6 +5749,42 @@ describe('SwaggerExplorer', () => {
       ]);
       expect(route.responses['200']).toEqual({ description: '' });
     });
+
+    it('lets them win over class-level params, as the decorators do', () => {
+      @ApiQuery({ name: 'lang', description: 'Language' })
+      @Controller('cats')
+      class LocalizedCatsController {
+        static [METADATA_FACTORY_NAME]() {
+          return {
+            find: {
+              parameters: [{ in: 'query', name: 'lang', required: false }]
+            }
+          };
+        }
+
+        @Get()
+        find(@Query('lang') lang?: string) {}
+      }
+
+      const [route] = new SwaggerExplorer(
+        schemaObjectFactory
+      ).exploreController(
+        {
+          instance: new LocalizedCatsController(),
+          metatype: LocalizedCatsController
+        } as any,
+        new ApplicationConfig(),
+        {}
+      );
+      expect(route.root!.parameters).toEqual([
+        {
+          name: 'lang',
+          required: false,
+          in: 'query',
+          schema: { type: 'string' }
+        }
+      ]);
+    });
   });
 
   describe('when using ApiWebhook', () => {

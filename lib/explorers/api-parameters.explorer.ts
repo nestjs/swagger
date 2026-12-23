@@ -153,8 +153,13 @@ function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
         continue;
       }
       const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
-      const existing: any[] =
-        Reflect.getMetadata(DECORATORS.API_PARAMETERS, descriptor.value) ?? [];
+      const classParameters: any[] =
+        Reflect.getMetadata(DECORATORS.API_PARAMETERS, prototype.constructor) ??
+        [];
+      const isClassLevel = (param: any) => classParameters.includes(param);
+      const existing: any[] = (
+        Reflect.getMetadata(DECORATORS.API_PARAMETERS, descriptor.value) ?? []
+      ).filter((param) => !isClassLevel(param));
       // In the order the plugin's decorators would apply: last first
       [...parameters]
         .reverse()
@@ -166,6 +171,19 @@ function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
             location === 'path' ? ApiParam(options) : ApiQuery(options);
           decorator(prototype, key, descriptor);
         });
+      // Class-level params go last, as class decorators apply last
+      const all: any[] = Reflect.getMetadata(
+        DECORATORS.API_PARAMETERS,
+        descriptor.value
+      );
+      Reflect.defineMetadata(
+        DECORATORS.API_PARAMETERS,
+        [
+          ...all.filter((param) => !isClassLevel(param)),
+          ...all.filter(isClassLevel)
+        ],
+        descriptor.value
+      );
     }
   } while (
     (prototype = Reflect.getPrototypeOf(prototype) as Type<any>) &&
