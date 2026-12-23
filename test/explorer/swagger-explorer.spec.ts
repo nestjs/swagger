@@ -5692,6 +5692,65 @@ describe('SwaggerExplorer', () => {
     });
   });
 
+  describe('when the plugin metadata lists the parameters it infers', () => {
+    @Controller('cats')
+    class CatsController {
+      static [METADATA_FACTORY_NAME]() {
+        return {
+          find: {
+            parameters: [
+              {
+                in: 'query',
+                name: 'name',
+                required: false,
+                description: 'The name to look for'
+              },
+              { in: 'query', name: 'page', required: false },
+              { in: 'path', name: 'kind', enum: ['cat', 'kitten'] }
+            ]
+          }
+        };
+      }
+
+      @Get(':kind')
+      find(
+        @Param('kind') kind: string,
+        @Query('name') name?: string,
+        @Query('page') page = 1
+      ) {}
+    }
+
+    const explore = () =>
+      new SwaggerExplorer(schemaObjectFactory).exploreController(
+        { instance: new CatsController(), metatype: CatsController } as any,
+        new ApplicationConfig(),
+        {}
+      );
+
+    it('documents them as the decorators the plugin adds would, once', () => {
+      const [route] = explore();
+      expect(explore()[0].root!.parameters).toEqual(route.root!.parameters);
+
+      expect(route.root!.parameters).toEqual([
+        {
+          name: 'kind',
+          required: true,
+          in: 'path',
+          schema: { type: 'string', enum: ['cat', 'kitten'] }
+        },
+        {
+          name: 'name',
+          required: false,
+          in: 'query',
+          description: 'The name to look for',
+          schema: { type: 'string' }
+        },
+        { name: 'page', required: false, in: 'query', schema: {} }
+      ]);
+      expect(route.responses['200']).toEqual({ description: '' });
+    });
+  });
+
   describe('when using ApiWebhook', () => {
     @Controller()
     class StripeWebhooksController {

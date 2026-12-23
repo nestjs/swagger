@@ -180,6 +180,18 @@ export class ControllerClassVisitor extends AbstractFileVisitor {
       typeChecker
     );
 
+    if (options.readonly) {
+      this.addParametersToMetadata(
+        factory,
+        compilerNode,
+        [
+          ...apiQueryDecoratorsArray.map((item) => ['query', item] as const),
+          ...apiParamDecoratorsArray.map((item) => ['path', item] as const)
+        ],
+        metadata
+      );
+    }
+
     // Only the first @ApiOperation() is rewritten with the comment, so only
     // that one is replaced; any other stacked @ApiOperation() is kept.
     const rewrittenApiOperationDecorator =
@@ -747,6 +759,41 @@ export class ControllerClassVisitor extends AbstractFileVisitor {
       return undefined;
     }
     return paramDescriptions[parameter.name.text];
+  }
+
+  /**
+   * Readonly metadata has no decorators: it lists the options of the
+   * `@ApiQuery()` and `@ApiParam()` decorators generated for the method, each
+   * with its `in`, as `parameters`, for `SwaggerModule.loadPluginMetadata()`.
+   */
+  private addParametersToMetadata(
+    factory: ts.NodeFactory,
+    node: ts.MethodDeclaration,
+    generated: ReadonlyArray<readonly ['query' | 'path', ts.Decorator]>,
+    metadata: ClassMetadata
+  ) {
+    if (generated.length === 0) {
+      return;
+    }
+    const parameters = generated.map(([location, decorator]) => {
+      const [options] = (decorator.expression as ts.CallExpression)
+        .arguments as ts.NodeArray<ts.ObjectLiteralExpression>;
+      return factory.createObjectLiteralExpression([
+        factory.createPropertyAssignment(
+          'in',
+          factory.createStringLiteral(location)
+        ),
+        ...options.properties
+      ]);
+    });
+    const methodKey = node.name.getText();
+    metadata[methodKey] = factory.createObjectLiteralExpression([
+      ...(metadata[methodKey]?.properties ?? []),
+      factory.createPropertyAssignment(
+        'parameters',
+        factory.createArrayLiteralExpression(parameters)
+      )
+    ]);
   }
 
   /**
