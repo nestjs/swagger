@@ -858,4 +858,62 @@ describe('exploreApiParametersMetadata', () => {
       expect(body.schema).toEqual(arrayOfTags);
     });
   });
+
+  describe('when the handler argument is typed as an array', () => {
+    enum Role {
+      Admin = 'admin',
+      User = 'user'
+    }
+
+    it('should keep the enum values of @ApiQuery', () => {
+      class UsersController {
+        @ApiQuery({ name: 'roles', enum: Role, isArray: true })
+        find(@Query('roles') roles: Role[]) {}
+      }
+
+      const instance = new UsersController();
+      const [parameter] = explore(instance, instance.find)!.parameters;
+
+      expect(parameter).toEqual({
+        name: 'roles',
+        in: 'query',
+        required: true,
+        schema: {
+          type: 'array',
+          items: { type: 'string', enum: ['admin', 'user'] }
+        }
+      });
+    });
+
+    it('should keep the explicit schema of @ApiQuery', () => {
+      const schema = {
+        type: 'array',
+        items: { type: 'integer' },
+        maxItems: 10
+      };
+      class UsersController {
+        @ApiQuery({ name: 'ids', schema })
+        find(@Query('ids') ids: number[]) {}
+      }
+
+      const instance = new UsersController();
+      const [parameter] = explore(instance, instance.find)!.parameters;
+
+      expect(parameter.schema).toEqual(schema);
+    });
+
+    it('should document an array of strings without a schema', () => {
+      class UsersController {
+        find(@Query('names') names: string[]) {}
+      }
+
+      const instance = new UsersController();
+      const [parameter] = explore(instance, instance.find)!.parameters;
+
+      expect(parameter.schema).toEqual({
+        type: 'array',
+        items: { type: 'string' }
+      });
+    });
+  });
 });

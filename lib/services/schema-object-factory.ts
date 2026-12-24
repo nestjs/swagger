@@ -813,7 +813,9 @@ export class SchemaObjectFactory {
   mapArrayCtorParam(param: ParamWithTypeMetadata): any {
     return {
       ...omit(param, 'type'),
-      schema: {
+      // A schema declared explicitly (e.g. "@ApiQuery({ enum, isArray: true })")
+      // says more than the reflected "Array" type
+      schema: (param as BaseParameterObject).schema ?? {
         type: 'array',
         items: {
           type: 'string'
