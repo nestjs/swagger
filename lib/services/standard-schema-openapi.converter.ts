@@ -26,6 +26,22 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   'definitions'
 ]);
 
+/**
+ * JSON Schema keywords whose value is arbitrary user data rather than a
+ * schema. Rewriting them as schemas would corrupt values that happen to
+ * carry schema-looking keys: a `default` of `{ const: 'x' }` would come out
+ * as `{ enum: ['x'] }`, and a `$ref` inside an example would be rewritten
+ * as if it pointed at a component. `x-` extensions are data for the same
+ * reason.
+ */
+const DATA_KEYWORDS = new Set([
+  'const',
+  'default',
+  'enum',
+  'example',
+  'examples'
+]);
+
 export interface ConvertedStandardSchema {
   schema: SchemaObject | ReferenceObject;
   components: Record<string, SchemaObject>;
@@ -224,10 +240,15 @@ export class StandardSchemaOpenApiConverter {
 
     const rewrittenValue: Record<string, unknown> = {};
     for (const [key, currentValue] of Object.entries(value)) {
+      // The `isSchema` guard matters: inside a schema map the keys are
+      // property names, so a property called `default` or `x-total` is a
+      // schema that still has to be rewritten.
       const rewrittenChild =
-        isSchema && SCHEMA_MAP_KEYWORDS.has(key)
-          ? this.rewriteSchemaMap(currentValue)
-          : this.rewriteValue(currentValue);
+        isSchema && (DATA_KEYWORDS.has(key) || key.startsWith('x-'))
+          ? currentValue
+          : isSchema && SCHEMA_MAP_KEYWORDS.has(key)
+            ? this.rewriteSchemaMap(currentValue)
+            : this.rewriteValue(currentValue);
 
       if (rewrittenChild !== undefined) {
         rewrittenValue[key] = rewrittenChild;

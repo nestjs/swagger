@@ -559,6 +559,46 @@ describe('StandardSchemaOpenApiConverter', () => {
     });
   });
 
+  it('should not rewrite schema-looking keys inside data values', () => {
+    const schema = createDraft202012Schema({
+      type: 'object',
+      properties: {
+        config: {
+          type: 'object',
+          default: {
+            const: 'keep-me',
+            examples: [1, 2],
+            $ref: '#/$defs/NotARef'
+          },
+          example: { const: 'also-data' },
+          'x-meta': { const: 42 }
+        },
+        // Properties named like data keywords are schemas, so their own
+        // `examples` / `const` keywords are still normalized.
+        const: { type: 'string', examples: ['first', 'second'] },
+        examples: { const: 'literal' }
+      }
+    });
+
+    expect(converter.convert(schema)?.schema).toEqual({
+      type: 'object',
+      properties: {
+        config: {
+          type: 'object',
+          default: {
+            const: 'keep-me',
+            examples: [1, 2],
+            $ref: '#/$defs/NotARef'
+          },
+          example: { const: 'also-data' },
+          'x-meta': { const: 42 }
+        },
+        const: { type: 'string', example: 'first' },
+        examples: { enum: ['literal'] }
+      }
+    });
+  });
+
   it('should convert zod standard schemas', () => {
     const converted = converter.convert(
       z.object({
