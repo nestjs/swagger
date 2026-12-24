@@ -102,4 +102,12 @@ function stripFromSchema(schema: SchemaObject | null | undefined): void {
       }
     }
   }
+  if ((schema as any).not) {
+    stripFromSchema((schema as any).not);
+  }
+  if ((schema as any).patternProperties) {
+    for (const prop of Object.values((schema as any).patternProperties)) {
+      stripFromSchema(prop as SchemaObject);
+    }
+  }
 }
