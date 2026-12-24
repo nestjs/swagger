@@ -30,7 +30,7 @@ import omit from 'es-toolkit/compat/omit';
 import omitBy from 'es-toolkit/compat/omitBy';
 import pick from 'es-toolkit/compat/pick';
 import uniq from 'es-toolkit/compat/uniq';
-import { parse, Wildcard } from 'path-to-regexp';
+import { parse, Token } from 'path-to-regexp';
 import { DECORATORS } from './constants.js';
 import {
   exploreApiCallbacksMetadata,
@@ -612,25 +612,7 @@ export class SwaggerExplorer {
       normalizedPath = normalizedPath.replace(/\(\^([^)]+)\)/g, '');
 
       const { tokens } = parse(normalizedPath);
-      for (const item of tokens) {
-        if (item.type === 'text') {
-          pathWithParams += item.value;
-        } else if (item.type === 'param') {
-          pathWithParams += `{${item.name}}`;
-        } else if (item.type === 'wildcard') {
-          pathWithParams += `{${item.name}}`;
-        } else if (item.type === 'group') {
-          // Flatten the optional parameter groups to a single parameter
-          pathWithParams += item.tokens.reduce(
-            (acc, item) =>
-              acc +
-              (item.type === 'text'
-                ? item.value
-                : `{${(item as Wildcard).name}}`),
-            ''
-          );
-        }
-      }
+      pathWithParams = this.tokensToPath(tokens);
     } catch (err) {
       if (err instanceof TypeError) {
         LegacyRouteConverter.printError(path);
@@ -638,6 +620,21 @@ export class SwaggerExplorer {
       throw err;
     }
     return pathWithParams === '/' ? '' : addLeadingSlash(pathWithParams);
+  }
+
+  private tokensToPath(tokens: Token[]): string {
+    return tokens
+      .map((token) => {
+        if (token.type === 'text') {
+          return token.value;
+        }
+        if (token.type === 'group') {
+          // Flatten optional groups (nested ones too) into the path
+          return this.tokensToPath(token.tokens);
+        }
+        return `{${token.name}}`;
+      })
+      .join('');
   }
 
   private mergeMetadata(

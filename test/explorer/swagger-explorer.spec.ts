@@ -5895,4 +5895,36 @@ describe('SwaggerExplorer', () => {
       expect(barParameter.schema).toEqual({ type: 'object' });
     });
   });
+
+  describe('when a route has optional groups', () => {
+    @Controller('users')
+    class UsersController {
+      @Get('posts{/:postId}')
+      findPost(@Param('postId') postId: string) {}
+
+      @Get('{:id{/:action}}')
+      find(@Param('id') id: string, @Param('action') action: string) {}
+
+      @Get('files{/:dir{/*path}}/raw')
+      findFile(@Param('dir') dir: string, @Param('path') path: string[]) {}
+    }
+
+    it('should flatten nested groups into the path', () => {
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        {
+          instance: new UsersController(),
+          metatype: UsersController
+        } as InstanceWrapper<UsersController>,
+        new ApplicationConfig(),
+        { modulePath: 'path' }
+      );
+
+      expect(routes.map((route) => route.root.path)).toEqual([
+        '/path/users/posts/{postId}',
+        '/path/users/{id}/{action}',
+        '/path/users/files/{dir}/{path}/raw'
+      ]);
+    });
+  });
 });
