@@ -82,6 +82,19 @@ function walkSchema(
       globalMaxDepth
     );
   }
+  if (schema.not && typeof schema.not === 'object') {
+    walkSchema(schema.not as Record<string, unknown>, globalMaxDepth);
+  }
+  if (
+    schema.patternProperties &&
+    typeof schema.patternProperties === 'object'
+  ) {
+    for (const prop of Object.values(
+      schema.patternProperties as Record<string, unknown>
+    )) {
+      walkSchema(prop as Record<string, unknown>, globalMaxDepth);
+    }
+  }
 }
 
 function trimExampleValue(

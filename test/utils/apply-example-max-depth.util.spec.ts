@@ -278,6 +278,35 @@ describe('applyExampleMaxDepth', () => {
     });
   });
 
+  describe('not and patternProperties sub-schemas', () => {
+    it('truncates examples and strips exampleMaxDepth inside not and patternProperties', () => {
+      const schemas: Record<string, SchemaObject> = {
+        Dto: {
+          type: 'object',
+          patternProperties: {
+            '^x-': {
+              type: 'object',
+              exampleMaxDepth: 1,
+              example: { a: { b: 'cut' } }
+            }
+          },
+          not: {
+            type: 'object',
+            example: { a: { b: { c: 'cut' } } }
+          }
+        } as any
+      };
+
+      applyExampleMaxDepth(schemas, 2);
+
+      expect((schemas.Dto as any).patternProperties['^x-'].example).toEqual({
+        a: {}
+      });
+      expect((schemas.Dto as any).not.example).toEqual({ a: { b: {} } });
+      expect(JSON.stringify(schemas)).not.toContain('exampleMaxDepth');
+    });
+  });
+
   describe('no-op safety', () => {
     it('does not modify schemas when neither the global option nor any override is set', () => {
       const schemas: Record<string, SchemaObject> = {

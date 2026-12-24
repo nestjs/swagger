@@ -116,4 +116,21 @@ describe('stripDynamicDefaults', () => {
     ).toBeUndefined();
     expect(schemas.Dto.properties.flags.additionalProperties).toBe(true);
   });
+
+  it('should strip defaults from not and patternProperties schemas', () => {
+    const schemas: any = {
+      Dto: {
+        type: 'object',
+        patternProperties: {
+          '^x-': { type: 'string', format: 'date-time', default: new Date() }
+        },
+        not: { type: 'string', format: 'date-time', default: new Date() }
+      }
+    };
+
+    stripDynamicDefaults(schemas);
+
+    expect(schemas.Dto.patternProperties['^x-'].default).toBeUndefined();
+    expect(schemas.Dto.not.default).toBeUndefined();
+  });
 });
