@@ -182,6 +182,8 @@ function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
         tags,
         description,
         responses = [],
+        // Applied by the parameters explorer
+        parameters,
         ...meta
       } = metadata[key];
 
