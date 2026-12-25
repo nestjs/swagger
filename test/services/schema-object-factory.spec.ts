@@ -1284,7 +1284,7 @@ describe('SchemaObjectFactory', () => {
       });
     });
 
-    it('should strip flags when converting RegExp pattern', () => {
+    it('should write both letter cases for a case-insensitive RegExp pattern', () => {
       class RegExpFlagsDto {
         @ApiProperty({ pattern: /abc/i })
         value: string;
@@ -1298,7 +1298,7 @@ describe('SchemaObjectFactory', () => {
         properties: {
           value: {
             type: 'string',
-            pattern: 'abc'
+            pattern: '[aA][bB][cC]'
           }
         },
         required: ['value']
