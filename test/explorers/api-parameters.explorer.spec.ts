@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { z } from 'zod';
 import { createSchema } from 'zod-openapi';
 import { ApiBody } from '../../lib/decorators/api-body.decorator';
+import { ApiHeader } from '../../lib/decorators/api-header.decorator';
 import { ApiHideProperty } from '../../lib/decorators/api-hide-property.decorator';
 import { ApiParam } from '../../lib/decorators/api-param.decorator';
 import { ApiProperty } from '../../lib/decorators/api-property.decorator';
@@ -900,6 +901,46 @@ describe('exploreApiParametersMetadata', () => {
       const [parameter] = explore(instance, instance.find)!.parameters;
 
       expect(parameter.schema).toEqual(schema);
+    });
+
+    describe('and the decorator does not describe an array', () => {
+      const arrayOfStrings = { type: 'array', items: { type: 'string' } };
+
+      it('should document @ApiHeader as an array of strings', () => {
+        class UsersController {
+          @ApiHeader({ name: 'x-tags' })
+          find(@Headers('x-tags') tags: string[]) {}
+        }
+
+        const instance = new UsersController();
+        const [parameter] = explore(instance, instance.find)!.parameters;
+
+        expect(parameter.schema).toEqual(arrayOfStrings);
+      });
+
+      it('should document @ApiQuery with a scalar enum as an array of strings', () => {
+        class UsersController {
+          @ApiQuery({ name: 'roles', enum: Role })
+          find(@Query('roles') roles: Role[]) {}
+        }
+
+        const instance = new UsersController();
+        const [parameter] = explore(instance, instance.find)!.parameters;
+
+        expect(parameter.schema).toEqual(arrayOfStrings);
+      });
+
+      it('should document @ApiParam with a scalar enum as an array of strings', () => {
+        class UsersController {
+          @ApiParam({ name: 'ids', enum: Role })
+          find(@Param('ids') ids: Role[]) {}
+        }
+
+        const instance = new UsersController();
+        const [parameter] = explore(instance, instance.find)!.parameters;
+
+        expect(parameter.schema).toEqual(arrayOfStrings);
+      });
     });
 
     it('should document an array of strings without a schema', () => {

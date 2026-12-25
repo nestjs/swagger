@@ -811,16 +811,22 @@ export class SchemaObjectFactory {
   }
 
   mapArrayCtorParam(param: ParamWithTypeMetadata): any {
+    const { schema } = param as BaseParameterObject;
+    // Only an array schema is kept: "@ApiHeader()" always sets a string schema,
+    // and "enum" without "isArray" sets a scalar one
+    const isArraySchema =
+      !!schema && 'type' in schema && schema.type === 'array';
+
     return {
       ...omit(param, 'type'),
-      // A schema declared explicitly (e.g. "@ApiQuery({ enum, isArray: true })")
-      // says more than the reflected "Array" type
-      schema: (param as BaseParameterObject).schema ?? {
-        type: 'array',
-        items: {
-          type: 'string'
-        }
-      }
+      schema: isArraySchema
+        ? schema
+        : {
+            type: 'array',
+            items: {
+              type: 'string'
+            }
+          }
     };
   }
 
