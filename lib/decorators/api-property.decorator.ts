@@ -10,6 +10,7 @@ import {
   getEnumType,
   getEnumValues
 } from '../utils/enum.utils.js';
+import { regexToPattern } from '../utils/regex-pattern.util.js';
 import { createPropertyDecorator, getTypeIsArrayTuple } from './helpers.js';
 
 export type ApiPropertyCommonOptions = SchemaObjectMetadata & {
@@ -132,7 +133,10 @@ export function createApiPropertyDecorator(
   }
 
   if (options.pattern instanceof RegExp) {
-    options.pattern = options.pattern.source;
+    options.pattern = regexToPattern(
+      options.pattern.source,
+      options.pattern.flags
+    );
   }
 
   const decorator = createPropertyDecorator(

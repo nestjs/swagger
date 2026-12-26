@@ -1553,7 +1553,7 @@ export class NarrowedDto extends BaseDto {
     expect(resultWithOption.outputText).toContain(`enumName: "StatusEnum"`);
   });
 
-  it('should strip regex delimiters and flags from @Matches patterns', () => {
+  it('should strip regex delimiters from @Matches patterns and apply the i flag', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2021,
