@@ -6,7 +6,18 @@ const CASE_OFFSET = LOWER_A - UPPER_A;
 
 // Escapes whose meaning doesn't change with the `i` flag. Any other escaped
 // letter is either a literal letter or a backreference, so it is not rewritten.
-const CASELESS_ESCAPES = new Set('dDwWsSbBfnrtv0');
+const CASELESS_ESCAPES = new Set('dDwWsSB');
+
+// Escapes for one control character, a range can start or end with them
+const CONTROL_ESCAPES: Record<string, number> = {
+  '0': 0,
+  b: 8,
+  t: 9,
+  n: 10,
+  v: 11,
+  f: 12,
+  r: 13
+};
 
 function isLetter(code: number): boolean {
   return (
@@ -46,8 +57,12 @@ function readEscape(
     const letter = source.charCodeAt(index + 2);
     return isLetter(letter) ? { length: 3, code: letter % 32 } : undefined;
   }
-  if (/[1-9]/.test(next)) {
+  // A backreference or a legacy octal escape such as `\05`
+  if (/^(?:[1-9]|0\d)/.test(source.slice(index + 1, index + 3))) {
     return undefined;
+  }
+  if (next in CONTROL_ESCAPES) {
+    return { length: 2, code: CONTROL_ESCAPES[next] };
   }
   if (/[a-zA-Z]/.test(next)) {
     return CASELESS_ESCAPES.has(next) ? { length: 2 } : undefined;
@@ -76,7 +91,8 @@ function expandClass(
   const readAtom = (): { code: number | null; raw: string } | undefined => {
     if (source[index] === '\\') {
       const escape = readEscape(source, index);
-      if (!escape) {
+      // `\B` is the letter B in a class
+      if (!escape || source[index + 1] === 'B') {
         return undefined;
       }
       const raw = source.slice(index, index + escape.length);
@@ -90,8 +106,21 @@ function expandClass(
     return { code: char.charCodeAt(0), raw: char === '-' ? '\\-' : char };
   };
 
+  const isRangeDash = () =>
+    source[index] === '-' &&
+    index + 1 < source.length &&
+    source[index + 1] !== ']';
+
   while (index < source.length && source[index] !== ']') {
-    const low = readAtom();
+    let low = readAtom();
+    let canStartRange = true;
+    if (low?.code === null && isRangeDash()) {
+      // In `[\d-x]` the `-` and the `x` are both literal
+      index++;
+      text += `${low.raw}\\-`;
+      low = readAtom();
+      canStartRange = false;
+    }
     if (!low) {
       return undefined;
     }
@@ -100,11 +129,7 @@ function expandClass(
       continue;
     }
     let high = low;
-    if (
-      source[index] === '-' &&
-      index + 1 < source.length &&
-      source[index + 1] !== ']'
-    ) {
+    if (canStartRange && isRangeDash()) {
       index++;
       const atom = readAtom();
       if (!atom || atom.code === null) {

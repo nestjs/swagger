@@ -19,7 +19,15 @@ describe('regexToPattern', () => {
   });
 
   it('keeps the source when the pattern cannot be rewritten exactly', () => {
-    for (const source of ['(a)\\1', '\\x41', 'caf\u00e9', '(?i:a)', '\\e']) {
+    for (const source of [
+      '(a)\\1',
+      '\\x41',
+      'caf\u00e9',
+      '(?i:a)',
+      '\\e',
+      '[\\B]',
+      '[\\05-~]'
+    ]) {
       expect(toCaseInsensitivePattern(source, 'i')).toBeUndefined();
       expect(regexToPattern(source, 'i')).toBe(source);
     }
@@ -35,6 +43,8 @@ describe('regexToPattern', () => {
       '[Z-c]',
       '[a-]',
       '[\\x41-\\x5a]',
+      '^[^\\t-\\r]+$',
+      '[\\d--Z]',
       '^(?:foo|bar)\\.com$'
     ];
     const values = [
