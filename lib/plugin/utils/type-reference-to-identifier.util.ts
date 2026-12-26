@@ -263,7 +263,7 @@ function buildSameFileImportPath(
   return relativePath;
 }
 
-function wrapTypeInArray(typeRef: string, arrayDepth: number) {
+export function wrapTypeInArray(typeRef: string, arrayDepth: number) {
   for (let i = 0; i < arrayDepth; i++) {
     typeRef = `[${typeRef}]`;
   }

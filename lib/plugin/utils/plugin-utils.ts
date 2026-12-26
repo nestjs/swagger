@@ -100,7 +100,7 @@ export function getTypeReferenceAsString(
       type: elementType
     } = getTypeReferenceAsString(arrayType, typeChecker, arrayDepth + 1);
     if (!typeName) {
-      return { typeName: undefined };
+      return { typeName: undefined, arrayDepth: depth };
     }
     return {
       typeName: `${typeName}`,
@@ -185,9 +185,9 @@ export function getTypeReferenceAsString(
     ) {
       return { typeName: String.name, arrayDepth };
     }
-    return { typeName: undefined };
+    return { typeName: undefined, arrayDepth };
   } catch {
-    return { typeName: undefined };
+    return { typeName: undefined, arrayDepth };
   }
 }
 

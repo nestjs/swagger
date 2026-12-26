@@ -1,9 +1,13 @@
 import { resolve } from 'node:path';
 import { contains, isHexadecimal, isHexColor } from 'class-validator';
 import * as ts from 'typescript';
+import { ApiProperty } from '../../lib/decorators';
 import { before } from '../../lib/plugin/compiler-plugin';
 import { pluginDebugLogger } from '../../lib/plugin/plugin-debug-logger';
 import { ModelClassVisitor } from '../../lib/plugin/visitors/model-class.visitor';
+import { ModelPropertiesAccessor } from '../../lib/services/model-properties-accessor';
+import { SchemaObjectFactory } from '../../lib/services/schema-object-factory';
+import { SwaggerTypesMapper } from '../../lib/services/swagger-types-mapper';
 import {
   isEsmOutputFile,
   resolvePluginOptionsForFile
@@ -83,6 +87,10 @@ import {
   readonlyArrayDtoTextTranspiled
 } from './fixtures/readonly-array.dto';
 import { tupleDtoText, tupleDtoTextTranspiled } from './fixtures/tuple.dto';
+import {
+  unnamedTypeDtoText,
+  unnamedTypeDtoTextTranspiled
+} from './fixtures/unnamed-type.dto';
 import {
   positiveNegativeDtoText,
   positiveNegativeDtoTextTranspiled
@@ -742,6 +750,81 @@ describe('API model properties', () => {
       }
     });
     expect(result.outputText).toEqual(tupleDtoTextTranspiled);
+  });
+
+  it('should document types it cannot name as objects', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'unnamed-type.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(unnamedTypeDtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ parameterProperties: true }, fakeProgram)]
+      }
+    });
+    expect(result.outputText).toEqual(unnamedTypeDtoTextTranspiled);
+  });
+
+  it('should not report a type it cannot name as a circular dependency', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      experimentalDecorators: true,
+      emitDecoratorMetadata: true,
+      strict: true
+    };
+    const filename = 'unnamed-type.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(unnamedTypeDtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ parameterProperties: true }, fakeProgram)]
+      }
+    });
+    const exports: Record<string, any> = {};
+    new Function('exports', 'require', 'ApiProperty', result.outputText)(
+      exports,
+      () => ({}),
+      ApiProperty
+    );
+
+    const schemas: Record<string, any> = {};
+    new SchemaObjectFactory(
+      new ModelPropertiesAccessor(),
+      new SwaggerTypesMapper()
+    ).exploreModelSchema(exports.ReportDto, schemas);
+
+    expect(schemas.ReportDto.properties).toEqual({
+      page: { type: 'object' },
+      pages: { type: 'array', items: { type: 'object' }, nullable: true },
+      labels: { type: 'object' },
+      filter: {
+        type: 'object',
+        properties: { tags: { type: 'object' } },
+        required: ['tags']
+      },
+      decorated: { $ref: '#/components/schemas/PageDto' },
+      bytes: { type: 'object' }
+    });
+    expect(schemas.PageDto.properties).toEqual({
+      cursor: { type: 'object' },
+      items: { type: 'array', items: { type: 'object' } },
+      rows: {
+        type: 'array',
+        items: { type: 'array', items: { type: 'object' } }
+      }
+    });
   });
 
   it('should document @IsPositive() and @IsNegative() as exclusive bounds of 0', () => {
