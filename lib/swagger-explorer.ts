@@ -270,10 +270,11 @@ export class SwaggerExplorer {
       );
 
       if (Array.isArray(methodMetadata.root)) {
+        const paths = methodMetadata.root.map(({ path }) => path);
         return methodMetadata.root.map((endpointMetadata: DenormalizedDoc) => {
           endpointMetadata = cloneDeep({
             ...methodMetadata,
-            root: endpointMetadata as any
+            root: this.omitPathParamsOfOtherPaths(endpointMetadata, paths)
           });
           // Controller-level values (e.g., "security", "tags") are the very
           // objects stored by class decorators, so each operation needs a copy.
@@ -313,6 +314,24 @@ export class SwaggerExplorer {
     });
 
     return flatten(denormalizedPaths).filter((path) => path.root?.path);
+  }
+
+  /**
+   * A handler with several paths, e.g. `@Get(['cats/:id', 'cats'])`, declares
+   * the params of all of them, but each path may only document its own.
+   */
+  private omitPathParamsOfOtherPaths(root: any, paths: string[]): any {
+    return {
+      ...root,
+      parameters: root.parameters?.filter(({ in: location, name }) => {
+        const template = `{${name}}`;
+        return (
+          location !== 'path' ||
+          root.path.includes(template) ||
+          !paths.some((path) => path.includes(template))
+        );
+      })
+    };
   }
 
   private isEndpointIncluded(
