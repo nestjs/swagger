@@ -39,6 +39,12 @@ export class CreateCatDto {
   @IsIn(['a', 'b'])
   isIn: string;
 
+  @IsIn(['a', 'b'])
+  isInUnion: 'a' | 'b';
+
+  @IsIn([CategoryState.OK], { each: true })
+  isInStates: CategoryState[] = [];
+
   @Matches(/^[+]?abc$/)
   pattern: string;
 
@@ -114,7 +120,7 @@ export class CreateCatDto {
    * Available language in the application
    * @example FR
    */
-  state?: CategoryState;
+  state?: CategoryState = CategoryState.OK;
 
   @ApiProperty({
     enum: LettersEnum,

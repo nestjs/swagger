@@ -427,7 +427,8 @@ export class ModelClassVisitor extends AbstractFileVisitor {
         factory,
         node,
         existingProperties,
-        options
+        options,
+        typeChecker
       ),
       this.createEnumPropertyAssignment(
         factory,
@@ -443,11 +444,26 @@ export class ModelClassVisitor extends AbstractFileVisitor {
       options.classValidatorShim
     ) {
       properties.push(
-        this.createValidationPropertyAssignments(factory, node, options)
+        this.createValidationPropertyAssignments(
+          factory,
+          node,
+          options,
+          typeChecker
+        )
       );
     }
 
-    const assignments = compact(flatten(properties));
+    // The last assignment of a key wins, as in the emitted object literal. The
+    // readonly metadata is type checked, which rejects duplicate keys (e.g. the
+    // `enum` of the type and of @IsIn()).
+    const assignments = [
+      ...new Map<string, ts.PropertyAssignment>(
+        compact(flatten(properties)).map((assignment) => [
+          (assignment.name as ts.Identifier).text,
+          assignment
+        ])
+      ).values()
+    ];
     const isTyped = assignments.some(
       ({ name }) =>
         ts.isIdentifier(name) && ['type', 'enum'].includes(name.text)
@@ -1002,7 +1018,8 @@ export class ModelClassVisitor extends AbstractFileVisitor {
       | ts.PropertySignature
       | ts.ParameterDeclaration,
     existingProperties: ts.NodeArray<ts.PropertyAssignment>,
-    options: PluginOptions
+    options: PluginOptions,
+    typeChecker?: ts.TypeChecker
   ) {
     const key = 'default';
     /**
@@ -1024,6 +1041,9 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     if (ts.isAsExpression(initializer)) {
       initializer = initializer.expression;
     }
+    if (options.readonly && typeChecker) {
+      initializer = this.inlineKnownValue(factory, initializer, typeChecker);
+    }
     initializer =
       this.clonePrimitiveLiteral(factory, initializer) ?? initializer;
 
@@ -1043,44 +1063,47 @@ export class ModelClassVisitor extends AbstractFileVisitor {
   createValidationPropertyAssignments(
     factory: ts.NodeFactory,
     node: ts.PropertyDeclaration | ts.PropertySignature,
-    options: PluginOptions
+    options: PluginOptions,
+    typeChecker: ts.TypeChecker
   ): ts.PropertyAssignment[] {
     const assignments = [];
-    const decorators = ts.canHaveDecorators(node) && ts.getDecorators(node);
-
-    if (!options.readonly) {
-      // @IsIn() annotation is not supported in readonly mode
-      this.addPropertiesByValidationDecorator(
-        factory,
-        'IsIn',
-        decorators,
-        assignments,
-        (decoratorRef: ts.Decorator) => {
-          const decoratorArguments = getDecoratorArguments(decoratorRef);
-          const result = [];
-
-          const argumentValue = head(decoratorArguments);
-          if (!canReferenceNode(argumentValue, options)) {
-            return result;
-          }
-
-          const assignment =
-            this.clonePrimitiveLiteral(factory, argumentValue) ?? argumentValue;
-          result.push(factory.createPropertyAssignment('enum', assignment));
-
-          if (this.isEachOptionEnabled(decoratorArguments[1])) {
-            result.push(
-              factory.createPropertyAssignment(
-                'isArray',
-                factory.createIdentifier('true')
-              )
-            );
-          }
-
-          return result;
-        }
+    let decorators = ts.canHaveDecorators(node) && ts.getDecorators(node);
+    if (decorators && options.readonly) {
+      decorators = decorators.map((decorator) =>
+        this.inlineKnownArguments(factory, decorator, typeChecker)
       );
     }
+
+    this.addPropertiesByValidationDecorator(
+      factory,
+      'IsIn',
+      decorators,
+      assignments,
+      (decoratorRef: ts.Decorator) => {
+        const decoratorArguments = getDecoratorArguments(decoratorRef);
+        const result = [];
+
+        const argumentValue = head(decoratorArguments);
+        if (!canReferenceNode(argumentValue, options)) {
+          return result;
+        }
+
+        const assignment =
+          this.clonePrimitiveLiteral(factory, argumentValue) ?? argumentValue;
+        result.push(factory.createPropertyAssignment('enum', assignment));
+
+        if (this.isEachOptionEnabled(decoratorArguments[1])) {
+          result.push(
+            factory.createPropertyAssignment(
+              'isArray',
+              factory.createIdentifier('true')
+            )
+          );
+        }
+
+        return result;
+      }
+    );
 
     decoratorsProperties.forEach((decoratorProperty) => {
       if (
@@ -1484,6 +1507,57 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     );
     relativePath = relativePath[0] !== '.' ? './' + relativePath : relativePath;
     return relativePath;
+  }
+
+  /**
+   * The metadata generated in the readonly mode cannot reference the scope of
+   * the source file, so a value that TypeScript knows is written out: a literal,
+   * an enum member, a constant, or an array of them. Any other node is returned
+   * as is.
+   */
+  private inlineKnownValue(
+    factory: ts.NodeFactory,
+    node: ts.Expression,
+    typeChecker: ts.TypeChecker
+  ): ts.Expression {
+    if (ts.isArrayLiteralExpression(node)) {
+      return factory.createArrayLiteralExpression(
+        node.elements.map((element) =>
+          this.inlineKnownValue(factory, element, typeChecker)
+        )
+      );
+    }
+    if (ts.isSpreadElement(node)) {
+      return node;
+    }
+    const literal = this.clonePrimitiveLiteral(factory, node);
+    if (literal) {
+      return literal;
+    }
+    const type = typeChecker.getTypeAtLocation(node);
+    return type.isStringLiteral() || type.isNumberLiteral()
+      ? createPrimitiveLiteral(factory, type.value)
+      : node;
+  }
+
+  private inlineKnownArguments(
+    factory: ts.NodeFactory,
+    decorator: ts.Decorator,
+    typeChecker: ts.TypeChecker
+  ): ts.Decorator {
+    const { expression } = decorator;
+    if (!ts.isCallExpression(expression)) {
+      return decorator;
+    }
+    return factory.createDecorator(
+      factory.createCallExpression(
+        expression.expression,
+        expression.typeArguments,
+        expression.arguments.map((argument) =>
+          this.inlineKnownValue(factory, argument, typeChecker)
+        )
+      )
+    );
   }
 
   /**

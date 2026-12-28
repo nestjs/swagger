@@ -946,7 +946,7 @@ export function normalizePackagePath(importPath: string): string {
 
 /**
  * Checks if a node can be directly referenced.
- * In the readonly mode, only literals can be referenced directly.
+ * In the readonly mode, only literals and arrays of them can be referenced directly.
  * Nodes like identifiers or call expressions are not available in the auto-generated code.
  */
 export function canReferenceNode(node: ts.Node, options: PluginOptions) {
@@ -974,6 +974,9 @@ export function canReferenceNode(node: ts.Node, options: PluginOptions) {
   }
   if (ts.isNumericLiteral(node) || ts.isStringLiteral(node)) {
     return true;
+  }
+  if (ts.isArrayLiteralExpression(node)) {
+    return node.elements.every((element) => canReferenceNode(element, options));
   }
   if (ts.isPrefixUnaryExpression(node)) {
     // Only signed numeric literals (e.g. `-1`) are self-contained.
