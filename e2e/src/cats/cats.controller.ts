@@ -352,6 +352,10 @@ export class CatsController {
   @ApiTags('tag2')
   findAll(@Query() paginationQuery: PaginationQuery) {}
 
+  @Get('by-breeds')
+  @ApiQuery({ name: 'breeds', enum: CatBreed, isArray: true })
+  findByBreeds(@Query('breeds') breeds: CatBreed[]) {}
+
   @ApiQuery({ type: PaginationQuery })
   @Get('explicit-query')
   findAllWithExplicitQuery(paginationQuery: PaginationQuery) {}

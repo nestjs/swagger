@@ -225,6 +225,21 @@ describe('Validate OpenAPI schema', () => {
     }
   });
 
+  it('should keep enum values next to an array argument (issue #2179)', () => {
+    const document = SwaggerModule.createDocument(app, options, documentOptions);
+    const params = document.paths['/api/cats/by-breeds']['get']['parameters'];
+
+    expect(params).toContainEqual({
+      name: 'breeds',
+      in: 'query',
+      required: true,
+      schema: {
+        type: 'array',
+        items: { type: 'string', enum: ['persian', 'siamese', 'maine-coon'] }
+      }
+    });
+  });
+
   it('should preserve example metadata for named type query params (issue #3335)', () => {
     const document = SwaggerModule.createDocument(app, options, documentOptions);
     const params =
