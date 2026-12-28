@@ -67,7 +67,7 @@
     "swagger-ui-dist": "5.36.0"
   },
   "devDependencies": {
-    "@apidevtools/swagger-parser": "13.1.0",
+    "@apidevtools/swagger-parser": "13.1.1",
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-angular": "21.3.0",
     "@fastify/compress": "^9.0.0",
