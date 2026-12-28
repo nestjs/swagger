@@ -680,13 +680,13 @@ export class SchemaObjectFactory {
     if (!schemas[enumName]) {
       schemas[enumName] = {
         type: enumType,
-        ...metadata.enumSchema,
         enum:
           metadata.isArray && metadata.items
             ? metadata.items['enum']
             : metadata.enum,
         description: metadata.description ?? undefined,
-        'x-enumNames': metadata['x-enumNames'] ?? undefined
+        'x-enumNames': metadata['x-enumNames'] ?? undefined,
+        ...metadata.enumSchema
       };
     } else {
       if (metadata.enumSchema) {

@@ -2061,6 +2061,47 @@ describe('SchemaObjectFactory', () => {
       expect(schemas).toEqual({ MyEnum: { enum: [1, 2, 3], type: 'number' } });
     });
 
+    it('should keep the enumSchema description when the property has none', () => {
+      const metadata = {
+        type: 'string',
+        enum: ['a', 'b'],
+        enumName: 'MyEnum',
+        enumSchema: { description: 'Enum description', deprecated: true },
+        isArray: false
+      } as const;
+      const schemas: Record<string, SchemasObject> = {};
+
+      schemaObjectFactory.createEnumSchemaType('field', metadata, schemas);
+
+      expect(schemas.MyEnum).toEqual({
+        type: 'string',
+        enum: ['a', 'b'],
+        description: 'Enum description',
+        deprecated: true
+      });
+    });
+
+    it('should prefer the enumSchema description over the one of the property', () => {
+      const metadata = {
+        type: 'string',
+        enum: ['a', 'b'],
+        enumName: 'MyEnum',
+        description: 'Property description',
+        enumSchema: { description: 'Enum description' },
+        isArray: false
+      } as const;
+      const schemas: Record<string, SchemasObject> = {};
+
+      const result = schemaObjectFactory.createEnumSchemaType(
+        'field',
+        metadata,
+        schemas
+      );
+
+      expect(schemas.MyEnum.description).toBe('Enum description');
+      expect(result.description).toBe('Property description');
+    });
+
     it('should add $ref to existing oneOf when enumName is used with oneOf', () => {
       const metadata = {
         type: 'string',
