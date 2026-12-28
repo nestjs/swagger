@@ -8,8 +8,10 @@ import some from 'es-toolkit/compat/some';
 import unionWith from 'es-toolkit/compat/unionWith';
 import uniq from 'es-toolkit/compat/uniq';
 import { DECORATORS } from '../constants.js';
+import { ApiParam, ApiQuery } from '../decorators/index.js';
 import { GlobalParameters } from '../interfaces/global-metadata.interface.js';
 import { SchemaObject } from '../interfaces/open-api-spec.interface.js';
+import { METADATA_FACTORY_NAME } from '../plugin/plugin-constants.js';
 import { ModelPropertiesAccessor } from '../services/model-properties-accessor.js';
 import {
   ParameterMetadataAccessor,
@@ -35,6 +37,7 @@ export const exploreApiParametersMetadata = (
   method: Function,
   metatype?: Type<unknown>
 ) => {
+  applyMetadataFactory(prototype, instance);
   const methodParameters: any[] = Reflect.getMetadata(
     DECORATORS.API_PARAMETERS,
     method
@@ -120,6 +123,73 @@ function hasSameParameterIdentity(
     return true;
   }
   return isSameParameter(left, right);
+}
+
+/**
+ * Applies the `@ApiQuery()` and `@ApiParam()` options the CLI plugin infers
+ * (an optional query, a `@param` description), which the readonly metadata of
+ * `SwaggerModule.loadPluginMetadata()` lists as `parameters`.
+ */
+function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
+  do {
+    if (
+      !prototype.constructor ||
+      !Object.prototype.hasOwnProperty.call(
+        prototype.constructor,
+        METADATA_FACTORY_NAME
+      )
+    ) {
+      continue;
+    }
+    const metadata = prototype.constructor[METADATA_FACTORY_NAME]();
+    for (const key of Object.keys(metadata)) {
+      const parameters: { in: string; name: string }[] | undefined =
+        metadata[key].parameters;
+      if (
+        !parameters ||
+        typeof instance[key] !== 'function' ||
+        !Object.prototype.hasOwnProperty.call(prototype, key)
+      ) {
+        continue;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
+      const classParameters: any[] =
+        Reflect.getMetadata(DECORATORS.API_PARAMETERS, prototype.constructor) ??
+        [];
+      const isClassLevel = (param: any) => classParameters.includes(param);
+      const existing: any[] = (
+        Reflect.getMetadata(DECORATORS.API_PARAMETERS, descriptor.value) ?? []
+      ).filter((param) => !isClassLevel(param));
+      // In the order the plugin's decorators would apply: last first
+      [...parameters]
+        .reverse()
+        .filter(
+          (param) => !existing.some((item) => isSameParameter(item, param))
+        )
+        .forEach(({ in: location, ...options }) => {
+          const decorator =
+            location === 'path' ? ApiParam(options) : ApiQuery(options);
+          decorator(prototype, key, descriptor);
+        });
+      // Class-level params go last, as class decorators apply last
+      const all: any[] = Reflect.getMetadata(
+        DECORATORS.API_PARAMETERS,
+        descriptor.value
+      );
+      Reflect.defineMetadata(
+        DECORATORS.API_PARAMETERS,
+        [
+          ...all.filter((param) => !isClassLevel(param)),
+          ...all.filter(isClassLevel)
+        ],
+        descriptor.value
+      );
+    }
+  } while (
+    (prototype = Reflect.getPrototypeOf(prototype) as Type<any>) &&
+    prototype !== Object.prototype &&
+    prototype
+  );
 }
 
 /**

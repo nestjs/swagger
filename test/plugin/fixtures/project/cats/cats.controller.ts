@@ -47,4 +47,13 @@ export class CatsController {
 
   @Get('with-random-query')
   getWithRandomQuery(@Query('type') type: string) {}
+
+  /**
+   * @param kind The kind of cat
+   */
+  @Get('with-optional-query/:kind')
+  getWithOptionalQuery(
+    @Param('kind') kind: string,
+    @Query('name') name?: string
+  ) {}
 }

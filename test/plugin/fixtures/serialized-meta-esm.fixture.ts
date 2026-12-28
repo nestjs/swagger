@@ -225,7 +225,13 @@ export default async () => {
               createBulk: { type: t['./cats/classes/cat.class.js'].Cat },
               createAsFormData: { type: t['./cats/classes/cat.class.js'].Cat },
               getWithEnumParam: {},
-              getWithRandomQuery: {}
+              getWithRandomQuery: {},
+              getWithOptionalQuery: {
+                parameters: [
+                  { in: 'query', name: 'name', required: false },
+                  { in: 'path', name: 'kind', description: 'The kind of cat' }
+                ]
+              }
             }
           }
         ]
