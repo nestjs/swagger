@@ -3767,6 +3767,97 @@ describe('SwaggerExplorer', () => {
     });
   });
 
+  describe('when a route has several paths with different params', () => {
+    class ReportParams {
+      @ApiProperty()
+      year: string;
+
+      @ApiProperty()
+      month: string;
+    }
+
+    @Controller('')
+    class ReportsController {
+      @Get(['reports/:id', 'reports'])
+      find(@Param('id') id?: string, @Query('page') page?: string) {}
+
+      @ApiParam({ name: 'year', description: 'Four digits' })
+      @ApiParam({ name: 'unknown' })
+      @Get(['archive/:year/:month', 'archive/:year', 'archive'])
+      findArchived(@Param() params: ReportParams) {}
+
+      @All(['any/:id', 'any'])
+      any(@Param('id') id?: string) {}
+    }
+
+    @Controller(['teams/:teamId/users', 'users'])
+    class UsersController {
+      @Get(':id')
+      findOne(@Param('teamId') teamId: string, @Param('id') id: string) {}
+    }
+
+    const exploreParams = (metatype: Type<unknown>, globalPrefix?: string) => {
+      const explorer = new SwaggerExplorer(schemaObjectFactory);
+      const routes = explorer.exploreController(
+        { instance: new metatype(), metatype } as InstanceWrapper,
+        new ApplicationConfig(),
+        { globalPrefix }
+      );
+      return routes.map(({ root }: any) => ({
+        method: root.method,
+        path: root.path,
+        params: root.parameters.map((param) => `${param.in}:${param.name}`)
+      }));
+    };
+
+    it('should document a path param only on the paths that contain it', () => {
+      const routes = exploreParams(ReportsController);
+
+      expect(routes.filter(({ path }) => !path.startsWith('/any'))).toEqual([
+        {
+          method: 'get',
+          path: '/reports/{id}',
+          params: ['path:id', 'query:page']
+        },
+        { method: 'get', path: '/reports', params: ['query:page'] },
+        {
+          method: 'get',
+          path: '/archive/{year}/{month}',
+          params: ['path:year', 'path:month', 'path:unknown']
+        },
+        {
+          method: 'get',
+          path: '/archive/{year}',
+          params: ['path:year', 'path:unknown']
+        },
+        // No path contains "unknown", so it is not a param of another path
+        { method: 'get', path: '/archive', params: ['path:unknown'] }
+      ]);
+    });
+
+    it('should document a path param of @All() only on the paths that contain it', () => {
+      const routes = exploreParams(ReportsController).filter(({ path }) =>
+        path.startsWith('/any')
+      );
+
+      expect(routes).toHaveLength(18);
+      for (const { path, params } of routes) {
+        expect(params).toEqual(path === '/any/{id}' ? ['path:id'] : []);
+      }
+    });
+
+    it('should follow the paths of the controller', () => {
+      expect(exploreParams(UsersController, 'api')).toEqual([
+        {
+          method: 'get',
+          path: '/api/teams/{teamId}/users/{id}',
+          params: ['path:teamId', 'path:id']
+        },
+        { method: 'get', path: '/api/users/{id}', params: ['path:id'] }
+      ]);
+    });
+  });
+
   describe('when queries are defined', () => {
     class Foo {}
 
