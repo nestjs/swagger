@@ -129,6 +129,17 @@ export default async () => {
                 maxLength: 5
               },
               date: { required: true, type: () => Object, default: new Date() },
+              since: {
+                required: true,
+                type: () => Date,
+                default: new Date('2020-01-01')
+              },
+              firstOfMay: {
+                required: true,
+                type: () => Date,
+                default: new Date(2020, 4, 1)
+              },
+              expiresAt: { required: true, type: () => Date },
               active: { required: true, type: () => Boolean, default: false },
               name: { required: true, type: () => String },
               age: {
