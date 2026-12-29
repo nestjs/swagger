@@ -1488,9 +1488,10 @@ export class ModelClassVisitor extends AbstractFileVisitor {
 
   /**
    * Re-creates a primitive literal node (boolean, number, string, or a signed
-   * numeric literal such as `-1`) so it can be safely emitted outside its
-   * original source location. Returns `undefined` for any other node,
-   * in which case callers should fall back to the original node.
+   * numeric literal such as `-1`), or a `new Date()` that takes only such
+   * literals, so it can be safely emitted outside its original source location.
+   * Returns `undefined` for any other node, in which case callers should fall
+   * back to the original node.
    */
   private clonePrimitiveLiteral(
     factory: ts.NodeFactory,
@@ -1521,6 +1522,18 @@ export class ModelClassVisitor extends AbstractFileVisitor {
         node.operator,
         factory.createNumericLiteral(node.operand.text)
       );
+    }
+    if (
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'Date'
+    ) {
+      const args = Array.from(node.arguments ?? [], (argument) =>
+        this.clonePrimitiveLiteral(factory, argument)
+      );
+      return args.every(Boolean)
+        ? factory.createNewExpression(node.expression, undefined, args)
+        : undefined;
     }
     return undefined;
   }

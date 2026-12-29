@@ -56,6 +56,13 @@ export class CreateCatDto {
 
   date = new Date();
 
+  since: Date = new Date('2020-01-01');
+
+  firstOfMay: Date = new Date(2020, 4, 1);
+
+  // Default value should be ignored
+  expiresAt: Date = new Date(Date.now() + 3600 * 1000);
+
   active: boolean = false;
 
   @ApiProperty()

@@ -957,10 +957,13 @@ export function canReferenceNode(node: ts.Node, options: PluginOptions) {
     return false;
   }
   if (ts.isNewExpression(node)) {
-    if ((node.expression as ts.Identifier)?.escapedText === 'Date') {
-      return true;
-    }
-    return false;
+    // Expressions like `new Date(Date.now() + TTL)` are not self-contained.
+    return (
+      (node.expression as ts.Identifier)?.escapedText === 'Date' &&
+      (node.arguments ?? []).every((argument) =>
+        canReferenceNode(argument, options)
+      )
+    );
   }
   if (
     node.kind === ts.SyntaxKind.FalseKeyword ||
