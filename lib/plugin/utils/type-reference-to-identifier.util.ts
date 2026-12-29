@@ -6,6 +6,7 @@ import {
   convertPath,
   extractTypeArgumentIfArray,
   getOutputExtension,
+  getSingleNonNullableUnionMember,
   replaceImportPath,
   SourceImport
 } from './plugin-utils.js';
@@ -170,19 +171,21 @@ function resolveDeclarationFileName(
 /**
  * An array property carries the `Array<T>` type, whose declaration every
  * array in the program shares through lib.es5.d.ts. The element is the type
- * the import speaks about.
+ * the import speaks about. A nullable union has no symbol of its own, so its
+ * only other member is used, as in the emitted type name.
  */
 function elementSymbol(
   type: ts.Type,
   arrayDepth: number | undefined
 ): ts.Symbol | undefined {
-  let elementType = type;
+  let elementType = getSingleNonNullableUnionMember(type) ?? type;
   for (let depth = arrayDepth ?? 0; depth > 0; depth--) {
     const arrayTuple = extractTypeArgumentIfArray(elementType);
     if (!arrayTuple) {
       break;
     }
-    elementType = arrayTuple.type;
+    elementType =
+      getSingleNonNullableUnionMember(arrayTuple.type) ?? arrayTuple.type;
   }
   return elementType?.aliasSymbol ?? elementType?.symbol;
 }

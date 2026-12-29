@@ -15,13 +15,17 @@ import { before } from '../../lib/plugin/compiler-plugin';
 const projectDir = join(__dirname, 'fixtures', 'exports-map-package');
 const packageSpecifier = '@acme/shared/locale';
 
-function transpileFixture(dtoFileName: string) {
+function transpileFixture(
+  dtoFileName: string,
+  compilerOptions: ts.CompilerOptions = {}
+) {
   const parsedCmd = ts.getParsedCommandLineOfConfigFile(
     join(projectDir, 'tsconfig.json'),
     {},
     ts.sys as unknown as ts.ParseConfigFileHost
   );
-  const { options, fileNames: rootNames } = parsedCmd!;
+  const { fileNames: rootNames } = parsedCmd!;
+  const options = { ...parsedCmd!.options, ...compilerOptions };
   const program = ts.createProgram({ options, rootNames });
 
   const sourceFile = program.getSourceFile(
@@ -44,6 +48,32 @@ function transpileFixture(dtoFileName: string) {
 describe('CLI plugin with a type imported from a package with an "exports" map', () => {
   it('should require the type through the subpath the source file imports', () => {
     const output = transpileFixture(join('cjs', 'locale.dto.ts'));
+
+    expect(output).toContain(`enum: require("${packageSpecifier}").Locale`);
+    expect(output).not.toContain('@acme/shared/build');
+  });
+
+  it('should require a type unioned with an alias of null and undefined through that subpath', () => {
+    const output = transpileFixture(join('cjs', 'nullable-alias.dto.ts'));
+
+    const region = `require("${packageSpecifier}").Region`;
+    expect(output).toContain(
+      `region: { required: false, type: () => ${region}`
+    );
+    expect(output).toContain(
+      `regions: { required: false, type: () => [${region}]`
+    );
+    expect(output).toContain(
+      `nullableRegions: { required: false, type: () => [${region}]`
+    );
+    expect(output).toContain(`enum: require("${packageSpecifier}").Locale`);
+    expect(output).not.toContain('@acme/shared/build');
+  });
+
+  it('should use that subpath when "rootDir" contains node_modules', () => {
+    const output = transpileFixture(join('cjs', 'locale.dto.ts'), {
+      rootDir: projectDir
+    });
 
     expect(output).toContain(`enum: require("${packageSpecifier}").Locale`);
     expect(output).not.toContain('@acme/shared/build');
