@@ -2794,6 +2794,75 @@ describe('SchemaObjectFactory', () => {
       ]);
     });
 
+    describe.each([
+      ['the built-in conversion', undefined],
+      ['a custom converter', testStandardSchemaConverter]
+    ])('with a named standard schema and %s', (_, converter) => {
+      const ListQuery = z
+        .object({ page: z.number(), search: z.string().optional() })
+        .meta({ id: 'ListQuery' });
+      const page = expect.objectContaining({
+        name: 'page',
+        required: true,
+        schema: { type: 'number' }
+      });
+      const search = expect.objectContaining({
+        name: 'search',
+        required: false,
+        schema: { type: 'string' }
+      });
+
+      const expand = (standardSchema: ZodType, location = 'query') =>
+        new SchemaObjectFactory(
+          modelPropertiesAccessor,
+          swaggerTypesMapper,
+          converter
+        ).expandStandardSchemaParam(
+          {
+            in: location,
+            type: Object,
+            required: true,
+            standardSchema
+          } as any,
+          {}
+        );
+
+      it('should expand the schema into one param per property', () => {
+        expect(expand(ListQuery)).toEqual([page, search]);
+      });
+
+      it.each([
+        ['optional()', ListQuery.optional()],
+        ['refine()', ListQuery.refine(() => true)],
+        ['describe()', ListQuery.describe('Filters')]
+      ])('should expand a schema derived with %s', (_, schema) => {
+        expect(expand(schema)).toEqual([page, search]);
+      });
+
+      it('should expand an intersection into the properties of all members', () => {
+        const Sort = z.object({ sort: z.string() });
+
+        expect(expand(ListQuery.and(Sort))).toEqual([
+          page,
+          search,
+          expect.objectContaining({ name: 'sort', required: true })
+        ]);
+      });
+
+      it('should document path params as required', () => {
+        const params = expand(ListQuery, 'path');
+
+        expect(params).toEqual([
+          expect.objectContaining({ in: 'path', name: 'page', required: true }),
+          expect.objectContaining({
+            in: 'path',
+            name: 'search',
+            required: true
+          })
+        ]);
+      });
+    });
+
     it('should not expand a body param', () => {
       expect(
         schemaObjectFactory.expandStandardSchemaParam(

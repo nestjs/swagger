@@ -62,7 +62,8 @@ export class SchemaObjectFactory {
       if (schemaOverride) {
         const overriddenParam = this.createSchemaOverrideParam(
           param,
-          schemaOverride
+          schemaOverride,
+          schemas
         );
         if (overriddenParam) {
           return overriddenParam;
@@ -1332,7 +1333,8 @@ export class SchemaObjectFactory {
 
   private createSchemaOverrideParam(
     param: ParamWithTypeMetadata,
-    schema: SchemaObject | ReferenceObject
+    schema: SchemaObject | ReferenceObject,
+    schemas: Record<string, SchemaObject>
   ):
     | ParamWithTypeMetadata
     | BaseParameterObject
@@ -1358,31 +1360,51 @@ export class SchemaObjectFactory {
       return this.withPromotedSchemaDescription(baseParam, schema);
     }
 
-    if (
-      'type' in schema &&
-      schema.type === 'object' &&
-      'properties' in schema
-    ) {
-      const requiredProperties = new Set(
-        Array.isArray((schema as SchemaObject).required)
-          ? (schema as SchemaObject).required
-          : []
-      );
-      return Object.entries((schema as SchemaObject).properties || {}).map(
-        ([name, propertySchema]) =>
-          this.withPromotedSchemaDescription(
-            {
-              ...baseParam,
-              name,
-              // A path parameter is always required in OpenAPI
-              required: baseParam.in === 'path' || requiredProperties.has(name)
-            },
-            propertySchema as SchemaObject | ReferenceObject
-          )
-      );
+    const objectSchemas = this.getObjectSchemas(schema, schemas);
+    if (objectSchemas.length === 0) {
+      return undefined;
     }
 
-    return undefined;
+    const properties = Object.assign(
+      {},
+      ...objectSchemas.map((objectSchema) => objectSchema.properties)
+    ) as Record<string, SchemaObject | ReferenceObject>;
+    const requiredProperties = new Set(
+      objectSchemas.flatMap((objectSchema) => objectSchema.required ?? [])
+    );
+    return Object.entries(properties).map(([name, propertySchema]) =>
+      this.withPromotedSchemaDescription(
+        {
+          ...baseParam,
+          name,
+          // A path parameter is always required in OpenAPI
+          required: baseParam.in === 'path' || requiredProperties.has(name)
+        },
+        propertySchema
+      )
+    );
+  }
+
+  /**
+   * Returns the object schemas that describe the given schema. A named schema
+   * is a reference to its component, and a schema derived from a named one,
+   * such as Zod's `.optional()` or `.refine()`, is an `allOf` with that
+   * reference.
+   */
+  private getObjectSchemas(
+    schema: SchemaObject | ReferenceObject,
+    schemas: Record<string, SchemaObject>
+  ): SchemaObject[] {
+    if ('$ref' in schema) {
+      const component = schemas[schema.$ref.replace(getSchemaPath(''), '')];
+      return component ? this.getObjectSchemas(component, schemas) : [];
+    }
+    const nestedSchemas = (schema.allOf ?? []).flatMap((nestedSchema) =>
+      this.getObjectSchemas(nestedSchema, schemas)
+    );
+    return schema.type === 'object' && schema.properties
+      ? [...nestedSchemas, schema]
+      : nestedSchemas;
   }
 
   private withPromotedSchemaDescription(
@@ -1412,7 +1434,7 @@ export class SchemaObjectFactory {
     if (!schema) {
       return undefined;
     }
-    const expanded = this.createSchemaOverrideParam(param, schema);
+    const expanded = this.createSchemaOverrideParam(param, schema, schemas);
     return Array.isArray(expanded)
       ? (expanded as ParamWithTypeMetadata[])
       : undefined;
