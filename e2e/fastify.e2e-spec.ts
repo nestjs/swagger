@@ -69,6 +69,22 @@ describe('Fastify Swagger', () => {
     expect(document.paths['/fastify:colon:another/{prop}']).toBeDefined();
   });
 
+  it.each([
+    ['/regexps/{id}', '/regexps/42', ['id']],
+    ['/regexps/{kind}/kind', '/regexps/cats/kind', ['kind']],
+    ['/regexps/at/{hour}h{minute}m', '/regexps/at/10h30m', ['hour', 'minute']],
+    ['/optional/{id}', '/optional/42', ['id']]
+  ])('should document %s, which answers %s', async (path, url, names) => {
+    const document = SwaggerModule.createDocument(app, builder.build());
+    const parameters = document.paths[path]?.get.parameters as any[];
+    expect(
+      parameters.filter(({ in: place }) => place === 'path').map((p) => p.name)
+    ).toEqual(names);
+
+    await app.init();
+    expect((await app.inject(url)).statusCode).toBe(200);
+  });
+
   it('should setup multiple routes', async () => {
     const document1 = SwaggerModule.createDocument(app, builder.build());
     SwaggerModule.setup('/swagger1', app, document1);

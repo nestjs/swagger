@@ -77,6 +77,7 @@ import { getClassExtensions } from './utils/get-class-extensions.util.js';
 import { isBodyParameter } from './utils/is-body-parameter.util.js';
 import { isSameParameter } from './utils/is-same-parameter.util.js';
 import { mergeAndUniq } from './utils/merge-and-uniq.util.js';
+import { normalizeFastifyRoute } from './utils/normalize-fastify-route.util.js';
 
 export class SwaggerExplorer {
   private readonly mimetypeContentWrapper = new MimetypeContentWrapper();
@@ -620,15 +621,17 @@ export class SwaggerExplorer {
     let pathWithParams = '';
 
     try {
+      const isFastify = this.options.httpAdapterType === 'fastify';
       let normalizedPath = LegacyRouteConverter.tryConvert(path, {
         // Skip logs for Fastify as it has different rules for wildcard routes
-        logs: this.options.httpAdapterType !== 'fastify'
+        logs: !isFastify
       });
       // Optional segment groups are not supported by Fastify
       normalizedPath = normalizedPath.replace(/::/g, '\\:');
       normalizedPath = normalizedPath.replace(/\[:\]/g, '\\:');
-      // Strip inline regexps (Fastify)
-      normalizedPath = normalizedPath.replace(/\(\^([^)]+)\)/g, '');
+      if (isFastify) {
+        normalizedPath = normalizeFastifyRoute(normalizedPath);
+      }
 
       const { tokens } = parse(normalizedPath);
       for (const item of tokens) {
