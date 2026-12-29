@@ -97,7 +97,14 @@ export default async () => {
           {
             SameFileClass: { value: { required: true, type: () => String } },
             CreateCatDto: {
-              isIn: { required: true, type: () => String },
+              isIn: { required: true, type: () => String, enum: ['a', 'b'] },
+              isInUnion: { required: true, enum: ['a', 'b'] },
+              isInStates: {
+                required: true,
+                default: [],
+                enum: ['OK'],
+                isArray: true
+              },
               pattern: {
                 required: true,
                 type: () => String,
@@ -148,7 +155,8 @@ export default async () => {
                 required: true,
                 type: () => Number,
                 default: 14,
-                minimum: 1
+                minimum: 1,
+                maximum: 200
               },
               breed: { required: true, type: () => String, default: 'Persian' },
               tags: { required: false, type: () => [String] },
@@ -163,6 +171,7 @@ export default async () => {
                 required: false,
                 description: 'Available language in the application',
                 example: 'FR',
+                default: 'OK',
                 enum: t['./cats/dto/create-cat.dto.js'].CategoryState
               },
               enumArr: {
