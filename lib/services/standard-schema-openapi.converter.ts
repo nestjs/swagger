@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { StandardJSONSchemaV1 } from '@standard-schema/spec';
+import isEqual from 'es-toolkit/compat/isEqual';
 import isPlainObject from 'es-toolkit/compat/isPlainObject';
 import mapValues from 'es-toolkit/compat/mapValues';
 import omit from 'es-toolkit/compat/omit';
@@ -13,6 +14,7 @@ import {
   SchemaObject
 } from '../interfaces/open-api-spec.interface.js';
 import { convertDraft202012ToOas30 } from '../utils/draft-2020-12-to-oas30.util.js';
+import { getSchemaPath } from '../utils/get-schema-path.util.js';
 
 /**
  * JSON Schema keywords whose value is a map of names to schemas. The map itself
@@ -50,8 +52,13 @@ export class StandardSchemaOpenApiConverter {
       return undefined;
     }
 
-    Object.assign(schemas, convertedSchema.components);
-    return convertedSchema.schema;
+    const { components, schema: rootSchema } = this.renameConflicts(
+      convertedSchema,
+      schemas,
+      schemaType
+    );
+    Object.assign(schemas, components);
+    return rootSchema;
   }
 
   convert(
@@ -149,6 +156,95 @@ export class StandardSchemaOpenApiConverter {
     };
   }
 
+  /**
+   * Renames the definitions whose name already belongs to a different one in
+   * the document. A named schema can have another shape as an input than as an
+   * output (e.g. a property with a default value is only optional in the
+   * input), and vendors number the definitions of recursive schemas from zero
+   * in every conversion.
+   */
+  private renameConflicts(
+    convertedSchema: ConvertedStandardSchema,
+    schemas: Record<string, SchemaObject>,
+    schemaType: 'input' | 'output'
+  ): ConvertedStandardSchema {
+    const isAvailable = (name: string, definition: unknown) =>
+      !schemas[name] || this.isSameDefinition(schemas[name], definition);
+    const definitions = Object.entries(convertedSchema.components);
+    const suffix = schemaType === 'input' ? 'Input' : 'Output';
+
+    for (let attempt = 1; ; attempt++) {
+      const renamed = new Map<string, string>();
+      const renameRefs = <T>(value: T) =>
+        this.replaceStrings(value, (text) => renamed.get(text) ?? text) as T;
+
+      // Renaming a definition changes the ones that refer to it, so this is
+      // repeated until no other definition conflicts.
+      let renamedCount: number;
+      do {
+        renamedCount = renamed.size;
+        for (const [name, definition] of definitions) {
+          if (
+            !renamed.has(getSchemaPath(name)) &&
+            !isAvailable(name, renameRefs(definition))
+          ) {
+            renamed.set(
+              getSchemaPath(name),
+              getSchemaPath(name + suffix + (attempt > 1 ? attempt : ''))
+            );
+          }
+        }
+      } while (renamed.size > renamedCount);
+
+      const components = Object.fromEntries(
+        definitions.map(([name, definition]) => [
+          renameRefs(getSchemaPath(name)).slice(getSchemaPath('').length),
+          renameRefs(definition)
+        ])
+      );
+      if (
+        Object.keys(components).length === definitions.length &&
+        Object.entries(components).every(([name, definition]) =>
+          isAvailable(name, definition)
+        )
+      ) {
+        return { schema: renameRefs(convertedSchema.schema), components };
+      }
+    }
+  }
+
+  /**
+   * Zod only adds `additionalProperties: false` to objects of an output, which
+   * is not worth a second definition.
+   */
+  private isSameDefinition(left: unknown, right: unknown) {
+    const omitClosedObjects = (definition: unknown) =>
+      JSON.parse(
+        JSON.stringify(definition, (key, value) =>
+          key === 'additionalProperties' && value === false ? undefined : value
+        )
+      );
+    return isEqual(omitClosedObjects(left), omitClosedObjects(right));
+  }
+
+  private replaceStrings(
+    value: unknown,
+    replace: (text: string, key?: string) => string,
+    key?: string
+  ): unknown {
+    if (typeof value === 'string') {
+      return replace(value, key);
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => this.replaceStrings(item, replace));
+    }
+    return isPlainObject(value)
+      ? mapValues(value as Record<string, unknown>, (child, childKey) =>
+          this.replaceStrings(child, replace, childKey)
+        )
+      : value;
+  }
+
   private isStandardSchema(schema: unknown): schema is StandardSchemaObject {
     // Some vendors' schemas are functions carrying `~standard`, such as an
     // ArkType `type(...)`, which `@nestjs/common` validates as well.
@@ -179,8 +275,9 @@ export class StandardSchemaOpenApiConverter {
   }
 
   private normalizeConvertedSchema(
-    schema: Record<string, unknown>
+    convertedSchema: Record<string, unknown>
   ): ConvertedStandardSchema {
+    const schema = this.extractRecursiveRoot(convertedSchema);
     return {
       schema: this.rewriteValue(
         omit(schema, ['$defs', 'definitions', '$schema'])
@@ -192,6 +289,40 @@ export class StandardSchemaOpenApiConverter {
         >
       )
     };
+  }
+
+  /**
+   * A schema can refer to itself as `#`, which is the whole document in
+   * OpenAPI. Such a schema becomes a definition that it can refer to.
+   */
+  private extractRecursiveRoot(
+    schema: Record<string, unknown>
+  ): Record<string, unknown> {
+    const definitions = Object.fromEntries(this.getDefinitionEntries(schema));
+    let index = 0;
+    while (definitions[`__schema${index}`]) {
+      index++;
+    }
+
+    const name = `__schema${index}`;
+    let isRecursive = false;
+    const { $defs, ...root } = this.replaceStrings(
+      {
+        ...omit(schema, ['$defs', 'definitions', '$schema']),
+        $defs: definitions
+      },
+      (text, key) => {
+        if (key !== '$ref' || text !== '#') {
+          return text;
+        }
+        isRecursive = true;
+        return `#/$defs/${name}`;
+      }
+    ) as { $defs: Record<string, unknown> };
+
+    return isRecursive
+      ? { $ref: `#/$defs/${name}`, $defs: { ...$defs, [name]: root } }
+      : schema;
   }
 
   private rewriteComponents(
