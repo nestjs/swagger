@@ -291,10 +291,7 @@ export function getTypeIsArrayTuple(
   if (!input) {
     return [input as undefined, isArrayFlag];
   }
-  if (isArrayFlag) {
-    return [input as Function, isArrayFlag];
-  }
   const isInputArray = isArray(input);
   const type = isInputArray ? input[0] : input;
-  return [type as Function, isInputArray];
+  return [type as Function, isInputArray || !!isArrayFlag];
 }
