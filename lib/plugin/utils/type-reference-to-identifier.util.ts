@@ -64,6 +64,7 @@ export function typeReferenceToIdentifier(
   } else if (
     options.readonly &&
     !typeReference?.includes('import') &&
+    !isGlobalTypeName(typeReference) &&
     isSameFileUserType(type, hostFilename)
   ) {
     // Same-file type reference in readonly mode (SWC/metadata.ts generation).
@@ -250,6 +251,15 @@ function isSameFileUserType(type: ts.Type, hostFilename: string): boolean {
   });
 }
 
+/**
+ * Checks for the names emitted for types that have no class at runtime:
+ * `Object` for interfaces and type literals, `String` for enum members. They
+ * are in scope everywhere, no matter which file declares the type.
+ */
+function isGlobalTypeName(typeName: string | undefined): boolean {
+  return typeName === 'Object' || typeName === 'String';
+}
+
 function buildSameFileImportPath(
   hostFilename: string,
   options: PluginOptions
@@ -282,8 +292,9 @@ function assertReferenceableType(
   if (!type.symbol) {
     return true;
   }
-  // Type comes from a different file (has import path) — always referenceable
-  if (parsedTypeName.includes('import')) {
+  // Type comes from a different file (has import path) or is a global — always
+  // referenceable
+  if (parsedTypeName.includes('import') || isGlobalTypeName(parsedTypeName)) {
     return true;
   }
   // Check if this is a same-file user-defined type that isn't exported.

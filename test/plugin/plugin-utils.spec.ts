@@ -591,8 +591,10 @@ describe('plugin-utils', () => {
         pathToSource: '/project/src'
       });
 
-      expect(result.importPath).toBeNull();
-      expect(result.typeReference).toBe('import("typescript").Program');
+      // The metadata file awaits its imports up front, keyed by `importPath`.
+      expect(result.importPath).toBe('typescript');
+      expect(result.typeName).toBe('Program');
+      expect(result.typeReference).toBe('await import("typescript")');
     });
 
     it('should resolve bare package specifiers in the emitted ESM build', () => {
