@@ -684,7 +684,9 @@ export class ControllerClassVisitor extends AbstractFileVisitor {
       } catch {
         type = undefined;
       }
-      const literalUnion = type ? getStringLiteralUnionValues(type) : undefined;
+      const literalUnion = type
+        ? getStringLiteralUnionValues(type, typeChecker)
+        : undefined;
       const enumValues =
         literalUnion && literalUnion.values.length > 0
           ? literalUnion.values

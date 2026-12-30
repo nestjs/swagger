@@ -464,6 +464,49 @@ export class AppController {
     expect(result.outputText).toEqual(appControllerParamEnumTextTranspiled);
   });
 
+  it('should emit @ApiParam({ enum }) for @Param with a union of enum members', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const controllerText = `
+      import { Controller, Get, Param } from '@nestjs/common';
+
+      enum Status { Active = 'active', Paused = 'paused', Deleted = 'deleted' }
+
+      @Controller('items')
+      export class AppController {
+        @Get(':status')
+        find(@Param('status') status: Status.Active | Status.Paused): string {
+          return status;
+        }
+      }
+    `;
+    const host = ts.createCompilerHost(options);
+    const getSourceFile = host.getSourceFile.bind(host);
+    host.getSourceFile = (name, languageVersion, ...rest) =>
+      name === filename
+        ? ts.createSourceFile(name, controllerText, languageVersion)
+        : getSourceFile(name, languageVersion, ...rest);
+    const program = ts.createProgram([filename], options, host);
+
+    const result = ts.transpileModule(controllerText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({}, program)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `openapi.ApiParam({ name: "status", enum: ["active", "paused"] })`
+    );
+  });
+
   it('should keep @deprecated and @remarks on methods without a summary', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.CommonJS,

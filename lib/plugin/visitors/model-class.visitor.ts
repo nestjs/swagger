@@ -630,7 +630,10 @@ export class ModelClassVisitor extends AbstractFileVisitor {
                 candidateType,
                 typeChecker
               );
-              if (maybeEnum || getStringLiteralUnionValues(candidateType)) {
+              if (
+                maybeEnum ||
+                getStringLiteralUnionValues(candidateType, typeChecker)
+              ) {
                 isEnumType = true;
               }
             }
@@ -684,7 +687,7 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     // String literal union types like `'a' | 'b'` or `'a' | 'b' | null` —
     // skip the `type` property; createEnumPropertyAssignment() emits `enum: [...]`.
     // Emit `nullable: true` here so createEnumPropertyAssignment doesn't have to.
-    const stringLiteralUnion = getStringLiteralUnionValues(type);
+    const stringLiteralUnion = getStringLiteralUnionValues(type, typeChecker);
     if (stringLiteralUnion) {
       if (
         stringLiteralUnion.isNullable &&
@@ -914,7 +917,7 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     type = typeIsArrayTuple.type;
 
     // Handle string/number literal union types like `'a' | 'b'` or `1 | 2` (with optional null/undefined)
-    const stringLiteralUnion = getStringLiteralUnionValues(type);
+    const stringLiteralUnion = getStringLiteralUnionValues(type, typeChecker);
     if (stringLiteralUnion) {
       const enumProperty = factory.createPropertyAssignment(
         key,

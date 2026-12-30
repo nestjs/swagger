@@ -1855,6 +1855,68 @@ export class NarrowedDto extends BaseDto {
     );
   });
 
+  it('should emit the values of a union of enum members', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'enum-member-union.dto.ts';
+    const enumMemberUnionDtoText = `
+      export enum Status { Active = 'active', Paused = 'paused', Deleted = 'deleted' }
+      export enum Level { Low, Medium, High }
+      export class EnumMemberUnionDto {
+        status: Status.Active | Status.Paused;
+        nullableStatus: Status.Active | Status.Paused | null;
+        optionalStatus?: Exclude<Status, Status.Deleted>;
+        statuses: (Status.Active | Status.Paused)[];
+        nullableStatuses: (Status.Active | Status.Paused)[] | null;
+        level: Level.Low | Level.High;
+        anyStatus: Status | null;
+      }
+    `;
+    const host = ts.createCompilerHost(options);
+    const getSourceFile = host.getSourceFile.bind(host);
+    host.getSourceFile = (name, languageVersion, ...rest) =>
+      name === filename
+        ? ts.createSourceFile(name, enumMemberUnionDtoText, languageVersion)
+        : getSourceFile(name, languageVersion, ...rest);
+    const program = ts.createProgram([filename], options, host);
+
+    const result = ts.transpileModule(enumMemberUnionDtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ classValidatorShim: false }, program)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      ` status: { required: true, enum: ["active", "paused"] }`
+    );
+    expect(result.outputText).toContain(
+      `nullableStatus: { required: true, nullable: true, enum: ["active", "paused"] }`
+    );
+    expect(result.outputText).toContain(
+      `optionalStatus: { required: false, enum: ["active", "paused"] }`
+    );
+    expect(result.outputText).toContain(
+      ` statuses: { required: true, type: () => [Object], enum: ["active", "paused"], isArray: true }`
+    );
+    expect(result.outputText).toContain(
+      `nullableStatuses: { required: true, nullable: true, enum: ["active", "paused"], isArray: true }`
+    );
+    expect(result.outputText).toContain(
+      `level: { required: true, enum: [0, 2] }`
+    );
+    expect(result.outputText).toContain(
+      `anyStatus: { required: true, nullable: true, enum: require("./enum-member-union.dto").Status }`
+    );
+  });
+
   it('should emit IsIn enum metadata for literal union properties that fall back to Object', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.CommonJS,
