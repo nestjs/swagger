@@ -2008,4 +2008,39 @@ export class NarrowedDto extends BaseDto {
       `return { id: { required: true, type: () => Number } };`
     );
   });
+
+  it('should reference types in a folder with non-ASCII characters', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'José/项目/cat.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const dtoText = `
+      export enum Status { Active = 'active', Adopted = 'adopted' }
+      export class OwnerDto { name: string; }
+      export class CatDto {
+        status: Status;
+        owners: OwnerDto[];
+      }
+    `;
+
+    const result = ts.transpileModule(dtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: { before: [before({}, fakeProgram)] }
+    });
+
+    expect(result.outputText).toContain(
+      'status: { required: true, enum: require("./cat.dto").Status }'
+    );
+    expect(result.outputText).toContain(
+      'owners: { required: true, type: () => [require("./cat.dto").OwnerDto] }'
+    );
+  });
 });

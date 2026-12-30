@@ -440,6 +440,32 @@ describe('plugin-utils', () => {
       expect(result.typeReference).toContain('../entities/test.entity');
     });
 
+    it('should produce relative path when TypeScript escapes the characters of the project folder', () => {
+      const result = replaceImportPath(
+        'import("C:/Users/Jos\\u00E9/project/src/entities/test.entity").TestEnum',
+        'C:/Users/José/project/src/dto/test.dto.ts',
+        {}
+      );
+
+      expect(result).toEqual({
+        typeReference: 'require("../entities/test.entity").TestEnum',
+        importPath: '../entities/test.entity'
+      });
+    });
+
+    it('should keep the non-ASCII characters of a source folder', () => {
+      const result = replaceImportPath(
+        'import("/root/project/src/usu\\u00E1rios/\\uD83D\\uDE80.entity").Usuario',
+        '/root/project/src/dto/test.dto.ts',
+        {}
+      );
+
+      expect(result).toEqual({
+        typeReference: 'require("../usuários/🚀.entity").Usuario',
+        importPath: '../usuários/🚀.entity'
+      });
+    });
+
     it('should handle paths without non-ASCII characters normally', () => {
       const typeReference =
         'import("/mnt/Data/testcli/src/entities/test.entity").TestEnum';
