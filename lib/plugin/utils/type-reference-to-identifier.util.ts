@@ -25,9 +25,13 @@ export function typeReferenceToIdentifier(
   hoistedTypeImports?: Map<string, string>,
   sourceImportSpecifiers?: Map<ts.Symbol, SourceImport>
 ) {
+  const elementType = resolveElementType(
+    type,
+    typeReferenceDescriptor.arrayDepth
+  );
   if (options.readonly) {
     assertReferenceableType(
-      type,
+      elementType,
       typeReferenceDescriptor.typeName,
       hostFilename,
       options
@@ -64,7 +68,7 @@ export function typeReferenceToIdentifier(
   } else if (
     options.readonly &&
     !typeReference?.includes('import') &&
-    isSameFileUserType(type, hostFilename)
+    isSameFileValueType(elementType, hostFilename)
   ) {
     // Same-file type reference in readonly mode (SWC/metadata.ts generation).
     // The type is defined in the same file as the property that references it.
@@ -178,6 +182,18 @@ function elementSymbol(
   type: ts.Type,
   arrayDepth: number | undefined
 ): ts.Symbol | undefined {
+  const elementType = resolveElementType(type, arrayDepth);
+  return elementType?.aliasSymbol ?? elementType?.symbol;
+}
+
+/**
+ * Unwraps `arrayDepth` array levels of `type`, along with the nullable union
+ * around each of them, so `Cat[] | null` gives `Cat`.
+ */
+function resolveElementType(
+  type: ts.Type,
+  arrayDepth: number | undefined
+): ts.Type {
   let elementType = getSingleNonNullableUnionMember(type) ?? type;
   for (let depth = arrayDepth ?? 0; depth > 0; depth--) {
     const arrayTuple = extractTypeArgumentIfArray(elementType);
@@ -187,7 +203,7 @@ function elementSymbol(
     elementType =
       getSingleNonNullableUnionMember(arrayTuple.type) ?? arrayTuple.type;
   }
-  return elementType?.aliasSymbol ?? elementType?.symbol;
+  return elementType;
 }
 
 /**
@@ -250,6 +266,20 @@ function isSameFileUserType(type: ts.Type, hostFilename: string): boolean {
   });
 }
 
+/**
+ * Checks whether a type is declared in the same file as hostFilename and has a
+ * value at runtime. Interfaces and type literals have none and are emitted as
+ * `Object`, which the file does not export.
+ */
+function isSameFileValueType(type: ts.Type, hostFilename: string): boolean {
+  const valueFlags =
+    ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.EnumMember;
+  return (
+    isSameFileUserType(type, hostFilename) &&
+    (type.symbol.flags & valueFlags) !== 0
+  );
+}
+
 function buildSameFileImportPath(
   hostFilename: string,
   options: PluginOptions
@@ -279,7 +309,7 @@ function assertReferenceableType(
   hostFilename: string,
   options: PluginOptions
 ) {
-  if (!type.symbol) {
+  if (!type?.symbol) {
     return true;
   }
   // Type comes from a different file (has import path) — always referenceable
@@ -288,10 +318,11 @@ function assertReferenceableType(
   }
   // Check if this is a same-file user-defined type that isn't exported.
   // Built-in types (String, Number, Date, Object, etc.) are declared in .d.ts
-  // files and should always pass. Only reject types that are declared in the
+  // files and should always pass, and so should interfaces and type literals,
+  // which are emitted as `Object`. Only reject types that are declared in the
   // same host file but not exported.
-  if (!isSameFileUserType(type, hostFilename)) {
-    // Not a same-file type — it's either a built-in or from another file
+  if (!isSameFileValueType(type, hostFilename)) {
+    // Not a same-file class or enum — nothing to import from the host file
     return true;
   }
   // Same-file type: check whether it is exported.

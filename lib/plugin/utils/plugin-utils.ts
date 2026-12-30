@@ -480,18 +480,20 @@ export function replaceImportPath(
       };
     }
 
+    const { typeName, typeImportStatement } =
+      convertToAsyncImport(typeReference);
     if (options.readonly) {
+      // The metadata file awaits its imports up front, keyed by `importPath`
       return {
-        typeReference,
-        importPath: null
+        typeReference: typeImportStatement,
+        typeName,
+        importPath: decodedImportPath
       };
     }
 
     // Inline ESM output has no synchronous `require()`, so hand the caller the
     // pieces (typeName + importPath) needed to hoist a static namespace import
     // instead of leaving a Promise-returning `import("...")` expression behind.
-    const { typeName, typeImportStatement } =
-      convertToAsyncImport(typeReference);
     return {
       typeReference: `(${typeImportStatement}).${typeName}`,
       typeName,
