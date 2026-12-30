@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { StandardJSONSchemaV1 } from '@standard-schema/spec';
-import isEqual from 'es-toolkit/compat/isEqual';
+import isEqualWith from 'es-toolkit/compat/isEqualWith';
 import isPlainObject from 'es-toolkit/compat/isPlainObject';
 import mapValues from 'es-toolkit/compat/mapValues';
 import omit from 'es-toolkit/compat/omit';
@@ -164,67 +164,86 @@ export class StandardSchemaOpenApiConverter {
    * in every conversion.
    */
   private renameConflicts(
-    convertedSchema: ConvertedStandardSchema,
+    { schema, components }: ConvertedStandardSchema,
     schemas: Record<string, SchemaObject>,
     schemaType: 'input' | 'output'
   ): ConvertedStandardSchema {
-    const isAvailable = (name: string, definition: unknown) =>
-      !schemas[name] || this.isSameDefinition(schemas[name], definition);
-    const definitions = Object.entries(convertedSchema.components);
+    const refPrefix = getSchemaPath('');
+    const isRef = (value: unknown): value is string =>
+      typeof value === 'string' && value.startsWith(refPrefix);
+
+    // Definitions refer to each other, possibly under a new name in the
+    // document, so what they refer to is compared, and not the names.
+    const isSameDefinition = (
+      name: string,
+      documentName: string,
+      compared = new Set<string>()
+    ): boolean => {
+      if (!components[name] || !schemas[documentName]) {
+        return name === documentName;
+      }
+      const pair = JSON.stringify([name, documentName]);
+      if (compared.has(pair)) {
+        return true;
+      }
+      compared.add(pair);
+      return isEqualWith(
+        this.omitVolatileKeywords(components[name]),
+        this.omitVolatileKeywords(schemas[documentName]),
+        (left, right) =>
+          isRef(left) && isRef(right)
+            ? isSameDefinition(
+                left.slice(refPrefix.length),
+                right.slice(refPrefix.length),
+                compared
+              )
+            : undefined
+      );
+    };
+
     const suffix = schemaType === 'input' ? 'Input' : 'Output';
+    const renamed = new Map<string, string>();
+    for (const name of Object.keys(components)) {
+      let newName = name;
+      for (
+        let attempt = 1;
+        (newName !== name && components[newName]) ||
+        (schemas[newName] && !isSameDefinition(name, newName));
+        attempt++
+      ) {
+        newName = name + suffix + (attempt > 1 ? attempt : '');
+      }
+      renamed.set(refPrefix + name, refPrefix + newName);
+    }
 
-    for (let attempt = 1; ; attempt++) {
-      const renamed = new Map<string, string>();
-      const renameRefs = <T>(value: T) =>
-        this.replaceStrings(value, (text) => renamed.get(text) ?? text) as T;
-
-      // Renaming a definition changes the ones that refer to it, so this is
-      // repeated until no other definition conflicts.
-      let renamedCount: number;
-      do {
-        renamedCount = renamed.size;
-        for (const [name, definition] of definitions) {
-          if (
-            !renamed.has(getSchemaPath(name)) &&
-            !isAvailable(name, renameRefs(definition))
-          ) {
-            renamed.set(
-              getSchemaPath(name),
-              getSchemaPath(name + suffix + (attempt > 1 ? attempt : ''))
-            );
-          }
-        }
-      } while (renamed.size > renamedCount);
-
-      const components = Object.fromEntries(
-        definitions.map(([name, definition]) => [
-          renameRefs(getSchemaPath(name)).slice(getSchemaPath('').length),
+    const renameRefs = <T>(value: T) =>
+      this.replaceStrings(value, (text) => renamed.get(text) ?? text) as T;
+    return {
+      schema: renameRefs(schema),
+      components: Object.fromEntries(
+        Object.entries(components).map(([name, definition]) => [
+          renameRefs(refPrefix + name).slice(refPrefix.length),
           renameRefs(definition)
         ])
-      );
-      if (
-        Object.keys(components).length === definitions.length &&
-        Object.entries(components).every(([name, definition]) =>
-          isAvailable(name, definition)
-        )
-      ) {
-        return { schema: renameRefs(convertedSchema.schema), components };
-      }
-    }
+      )
+    };
   }
 
   /**
-   * Zod only adds `additionalProperties: false` to objects of an output, which
-   * is not worth a second definition.
+   * Leaves out what can differ between two conversions of the same schema: Zod
+   * adds `additionalProperties: false` to objects of an output, and evaluates a
+   * default value such as `() => randomUUID()` every time.
    */
-  private isSameDefinition(left: unknown, right: unknown) {
-    const omitClosedObjects = (definition: unknown) =>
-      JSON.parse(
-        JSON.stringify(definition, (key, value) =>
-          key === 'additionalProperties' && value === false ? undefined : value
-        )
-      );
-    return isEqual(omitClosedObjects(left), omitClosedObjects(right));
+  private omitVolatileKeywords(definition: unknown) {
+    return JSON.parse(
+      JSON.stringify(definition, (key, value) =>
+        (key === 'additionalProperties' && value === false) ||
+        // An object is the schema of a property named "default"
+        (key === 'default' && !isPlainObject(value))
+          ? undefined
+          : value
+      )
+    );
   }
 
   private replaceStrings(

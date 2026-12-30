@@ -966,6 +966,55 @@ describe('StandardSchemaOpenApiConverter', () => {
       expect(Object.keys(schemas)).toEqual(['User']);
     });
 
+    it('should reuse a definition that refers to a renamed one', () => {
+      const User = z
+        .object({ role: z.string().default('user') })
+        .meta({ id: 'User' });
+      const Team = z.object({ users: z.array(User) }).meta({ id: 'Team' });
+
+      const { converted, schemas } = convertAll(
+        [User, 'output'],
+        [Team, 'input'],
+        [Team, 'input']
+      );
+
+      expect(converted).toEqual([ref('User'), ref('Team'), ref('Team')]);
+      expect(Object.keys(schemas).sort()).toEqual([
+        'Team',
+        'User',
+        'UserInput'
+      ]);
+    });
+
+    it('should compare with a definition that refers to a missing one', () => {
+      const User = z.object({ role: z.string() }).meta({ id: 'User' });
+      const Team = z.object({ owner: User }).meta({ id: 'Team' });
+      const schemas: Record<string, SchemaObject> = {
+        Team: {
+          type: 'object',
+          properties: { owner: ref('User') },
+          required: ['owner']
+        }
+      };
+
+      const converted = new StandardSchemaOpenApiConverter(
+        schemaConverter
+      ).convertInto(Team, schemas);
+
+      expect(converted).toEqual(ref('Team'));
+      expect(Object.keys(schemas)).toEqual(['Team', 'User']);
+    });
+
+    it('should share the definition of a schema with a generated default value', () => {
+      const Task = z
+        .object({ id: z.string().default(() => crypto.randomUUID()) })
+        .meta({ id: 'Task' });
+
+      const { converted } = convertAll([Task, 'input'], [Task, 'input']);
+
+      expect(converted).toEqual([ref('Task'), ref('Task')]);
+    });
+
     it('should number the definitions of several schemas with the same name', () => {
       const named = (shape: ZodType) =>
         z.object({ value: shape }).meta({ id: 'Item' });
