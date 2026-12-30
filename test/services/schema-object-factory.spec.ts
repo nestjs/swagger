@@ -1870,6 +1870,9 @@ describe('SchemaObjectFactory', () => {
         @ApiProperty({ type: [MatrixCellDto], isArray: true })
         rows: MatrixCellDto[][];
 
+        @ApiProperty({ type: () => [MatrixCellDto], isArray: true })
+        lazyRows: MatrixCellDto[][];
+
         @ApiProperty({ type: [[Date]] })
         dates: Date[][];
       }
@@ -1888,6 +1891,7 @@ describe('SchemaObjectFactory', () => {
         properties: {
           cells: cellsSchema,
           rows: cellsSchema,
+          lazyRows: cellsSchema,
           dates: {
             type: 'array',
             items: {
@@ -1896,7 +1900,7 @@ describe('SchemaObjectFactory', () => {
             }
           }
         },
-        required: ['cells', 'rows', 'dates']
+        required: ['cells', 'rows', 'lazyRows', 'dates']
       });
       expect(schemas[MatrixCellDto.name]).toBeDefined();
     });

@@ -1,4 +1,11 @@
-import { ApiResponse } from '../../lib/decorators';
+import { DECORATORS } from '../../lib/constants';
+import {
+  ApiDefaultGetter,
+  ApiOkResponse,
+  ApiProperty,
+  ApiResponse,
+  ApiResponseNoStatusOptions
+} from '../../lib/decorators';
 import {
   ReferenceObject,
   SchemaObject
@@ -185,6 +192,105 @@ describe('ResponseObjectFactory', () => {
         schema: { type: 'string', nullable: true },
         example: 'hello'
       });
+    });
+
+    describe('when the response type is an array', () => {
+      class Cat {
+        @ApiProperty()
+        name: string;
+      }
+
+      const create = (options: ApiResponseNoStatusOptions) => {
+        const schemas: Record<string, SchemaObject> = {};
+        class CatsController {
+          @ApiOkResponse(options)
+          find() {}
+        }
+        const [response] = Object.values(
+          Reflect.getMetadata(
+            DECORATORS.API_RESPONSE,
+            CatsController.prototype.find
+          )
+        );
+        const { content } = factory.create(
+          response as any,
+          produces,
+          schemas,
+          factories
+        ) as any;
+        return {
+          schema: content['application/json'].schema,
+          models: Object.keys(schemas)
+        };
+      };
+
+      it.each<ApiResponseNoStatusOptions>([
+        { type: [Cat] },
+        { type: Cat, isArray: true },
+        { type: [Cat], isArray: true },
+        { type: () => [Cat] },
+        { type: () => Cat, isArray: true },
+        { type: () => [Cat], isArray: true }
+      ])('should reference the model of %o', (options) => {
+        expect(create(options)).toEqual({
+          schema: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/Cat' }
+          },
+          models: ['Cat']
+        });
+      });
+
+      it.each<ApiResponseNoStatusOptions>([
+        { type: [String] },
+        { type: [String], isArray: true },
+        { type: () => [String] }
+      ])('should document the scalar type of %o inline', (options) => {
+        expect(create(options)).toEqual({
+          schema: { type: 'array', items: { type: 'string' } },
+          models: []
+        });
+      });
+    });
+
+    it('should generate the links of a lazy type', () => {
+      class Cat {
+        @ApiProperty({ link: () => Cat })
+        parentId: string;
+      }
+      class CatsController {
+        @ApiDefaultGetter(Cat, 'id')
+        find() {}
+      }
+
+      const { links } = factory.create(
+        { type: () => [Cat], description: 'OK' },
+        produces,
+        {},
+        factories
+      ) as any;
+
+      expect(links).toEqual({
+        link: {
+          operationId: 'op',
+          parameters: { id: '$response.body#/parentId' }
+        }
+      });
+    });
+
+    it('should document a lazy scalar type inline', () => {
+      const schemas = {};
+      const result = factory.create(
+        { type: () => String, description: 'OK' },
+        produces,
+        schemas,
+        factories
+      ) as any;
+
+      expect(result.content['application/json']).toEqual({
+        schema: { type: 'string' }
+      });
+      expect(schemas).toEqual({});
     });
 
     it('should use a standard schema response override instead of the inferred type', () => {

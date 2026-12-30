@@ -64,7 +64,10 @@ export function createApiPropertyDecorator(
   options: ApiPropertyOptions = {},
   overrideExisting = true
 ): PropertyDecorator {
-  const [type, isArray] = getTypeIsArrayTuple(options.type, options.isArray);
+  // An array type next to `isArray: true` is a nested array here
+  const [type, isArray] = options.isArray
+    ? [options.type, options.isArray]
+    : getTypeIsArrayTuple(options.type, options.isArray);
   options = {
     ...options,
     type,

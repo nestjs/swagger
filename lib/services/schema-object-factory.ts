@@ -69,13 +69,10 @@ export class SchemaObjectFactory {
         }
       }
       if (this.isLazyTypeFunc(param.type)) {
-        const [type, isArray] = getTypeIsArrayTuple(
+        [param.type, param.isArray] = getTypeIsArrayTuple(
           (param.type as Function)(),
-          undefined
+          param.isArray
         ) as [Type<any>, boolean];
-        param.type = type;
-        // "isArray: true" next to the lazy type also makes it an array
-        param.isArray = isArray || param.isArray === true;
       }
       param = this.resolveLazyEnum(param);
       param = this.pickDocumentedParamDefault(param);
@@ -550,10 +547,13 @@ export class SchemaObjectFactory {
 
     if (this.isLazyTypeFunc(metadata.type as Function)) {
       metadata.type = (metadata.type as Function)();
-      [metadata.type, metadata.isArray] = getTypeIsArrayTuple(
-        metadata.type as Function,
-        metadata.isArray
-      );
+      // An array type next to "isArray: true" is a nested array here
+      if (!metadata.isArray) {
+        [metadata.type, metadata.isArray] = getTypeIsArrayTuple(
+          metadata.type as Function,
+          metadata.isArray
+        );
+      }
     }
 
     metadata = this.resolveLazyEnum(metadata);
@@ -1152,7 +1152,7 @@ export class SchemaObjectFactory {
     );
   }
 
-  private isLazyTypeFunc(
+  isLazyTypeFunc(
     type: Function | Type<unknown> | string
   ): type is { type: Function } & Function {
     return isFunction(type) && type.name == 'type';

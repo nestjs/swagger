@@ -860,6 +860,38 @@ describe('exploreApiParametersMetadata', () => {
     });
   });
 
+  describe('when an array type is declared next to "isArray: true"', () => {
+    class TagDto {
+      @ApiProperty()
+      name: string;
+    }
+
+    it('should document an array of the type', () => {
+      class SearchController {
+        @ApiQuery({ name: 'ids', type: [Number], isArray: true })
+        @ApiParam({ name: 'names', type: [String], isArray: true })
+        search() {}
+
+        @ApiBody({ type: [TagDto], isArray: true })
+        create() {}
+      }
+
+      const instance = new SearchController();
+      const [names, ids] = explore(instance, instance.search)!.parameters;
+      const [body] = explore(instance, instance.create)!.parameters;
+
+      expect(names.schema).toEqual({
+        type: 'array',
+        items: { type: 'string' }
+      });
+      expect(ids.schema).toEqual({ type: 'array', items: { type: 'number' } });
+      expect(body.schema).toEqual({
+        type: 'array',
+        items: { $ref: '#/components/schemas/TagDto' }
+      });
+    });
+  });
+
   describe('when the handler argument is typed as an array', () => {
     enum Role {
       Admin = 'admin',

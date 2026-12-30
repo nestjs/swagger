@@ -8,6 +8,7 @@ import {
   ApiResponseMetadata,
   ApiResponseSchemaHost
 } from '../decorators/index.js';
+import { getTypeIsArrayTuple } from '../decorators/helpers.js';
 import {
   LinksObject,
   ReferenceObject,
@@ -65,7 +66,7 @@ export class ResponseObjectFactory {
     schemas: Record<string, SchemaObject>,
     factories: FactoriesNeededByResponseFactory
   ) {
-    const { type, isArray } = response;
+    let { type, isArray } = response;
     const schemaOverride = this.getSchemaOverride(response, schemas);
     response = omit(response, ['isArray', 'standardSchema']);
 
@@ -90,6 +91,9 @@ export class ResponseObjectFactory {
       );
     }
 
+    if (this.schemaObjectFactory.isLazyTypeFunc(type as Function)) {
+      [type, isArray] = getTypeIsArrayTuple((type as Function)(), isArray);
+    }
     if (isScalarType(type)) {
       const itemSchema = getBuiltInTypeSchema(type as Function | string);
 
