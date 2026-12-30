@@ -291,18 +291,20 @@ export class ModelClassVisitor extends AbstractFileVisitor {
         ts.isParameterPropertyDeclaration(node, constructorNode) &&
         !this.isPropertyHidden(node, constructorNode.parent, options)
       ) {
-        const objectLiteralExpr = this.createDecoratorObjectLiteralExpr(
-          factory,
-          node,
-          typeChecker,
-          factory.createNodeArray(),
-          options,
-          sourceFile.fileName,
-          sourceFile
-        );
-
         const propertyName = node.name.getText();
-        metadata[propertyName] = objectLiteralExpr;
+        try {
+          metadata[propertyName] = this.createDecoratorObjectLiteralExpr(
+            factory,
+            node,
+            typeChecker,
+            factory.createNodeArray(),
+            options,
+            sourceFile.fileName,
+            sourceFile
+          );
+        } catch {
+          // Leave the property out, as visitPropertyNodeDeclaration() does
+        }
       }
     });
   }
@@ -721,7 +723,7 @@ export class ModelClassVisitor extends AbstractFileVisitor {
       hostFilename,
       options,
       factory,
-      type,
+      typeReferenceDescriptor.type ?? type,
       this._typeImports,
       this._hoistedTypeImports,
       this._sourceImportSpecifiers

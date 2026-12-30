@@ -3,9 +3,10 @@ import { ReadonlyVisitor } from '../../lib/plugin/visitors/readonly.visitor';
 import { PluginMetadataPrinter } from './helpers/metadata-printer';
 
 // Fixture layout:
-//   src/order.dto.ts   a DTO whose properties use classes, interfaces and type
-//                      literals of its own file, exported or not, and a class
-//                      of a module TypeScript refers to by its bare specifier
+//   src/order.dto.ts   DTOs whose properties use classes, enums, interfaces and
+//                      type literals of their own file, exported or not, and a
+//                      class of a module TypeScript refers to by its bare
+//                      specifier
 //   src/stream.d.ts    declares that module
 const projectDir = join(__dirname, 'fixtures', 'readonly-same-file');
 
@@ -16,6 +17,7 @@ function printMetadata(esmCompatible: boolean) {
   const visitor = new ReadonlyVisitor({
     pathToSource: join(projectDir, 'src'),
     dtoFileNameSuffix: ['.dto.ts'],
+    parameterProperties: true,
     esmCompatible
   });
   for (const sourceFile of program.getSourceFiles()) {
@@ -42,12 +44,12 @@ describe('ReadonlyVisitor with types declared in the file of the DTO', () => {
 
   it('should emit interfaces and type literals as a plain Object', () => {
     expect(output).not.toContain('].Object');
-    for (const key of ['address', 'label', 'internalAddress']) {
+    for (const key of ['address', 'label', 'internalAddress', 'page']) {
       expect(output).toContain(
         `${key}: { required: true, type: () => Object }`
       );
     }
-    for (const key of ['addresses', 'internalAddresses']) {
+    for (const key of ['addresses', 'internalAddresses', 'pages']) {
       expect(output).toContain(
         `${key}: { required: true, type: () => [Object] }`
       );
@@ -56,6 +58,25 @@ describe('ReadonlyVisitor with types declared in the file of the DTO', () => {
 
   it('should not reference a class that is not exported, nor an array of it', () => {
     expect(output).not.toContain('InternalDto');
+    expect(output).toContain(
+      `ParamsDto: { name: { required: true, type: () => String } }`
+    );
+  });
+
+  it('should keep enums with one member and single enum members', () => {
+    expect(output).toContain(
+      `channels: { required: true, type: () => [String], enum: t['./order.dto'].Channel, isArray: true }`
+    );
+    expect(output).toContain(
+      `open: { required: true, type: () => String, enum: [t['./order.dto'].Status.Open] }`
+    );
+    expect(output).toContain(
+      `opens: { required: true, type: () => [String], enum: [t['./order.dto'].Status.Open], isArray: true }`
+    );
+  });
+
+  it('should not reference members of an enum that is not exported', () => {
+    expect(output).not.toContain('InternalStatus');
   });
 });
 
