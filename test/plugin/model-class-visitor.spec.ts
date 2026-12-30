@@ -698,6 +698,49 @@ describe('API model properties', () => {
     expect(result.outputText).toEqual(recordDtoTextTranspiled);
   });
 
+  it('should emit a valid schema for the items of arrays in records', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'record-array.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const dtoText = `
+      class Cat {
+        name: string;
+      }
+
+      export class RecordArrayDto {
+        catsByBreed: Record<string, Cat[]>;
+        catsByRow: { [row: string]: Cat[][] };
+        values: Record<string, unknown[]> | null;
+      }
+    `;
+
+    const result = ts.transpileModule(dtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({}, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `catsByBreed: { required: true, type: "object", additionalProperties: { type: "array", items: {} } }`
+    );
+    expect(result.outputText).toContain(
+      `catsByRow: { required: true, type: "object", additionalProperties: { type: "array", items: { type: "array", items: {} } } }`
+    );
+    expect(result.outputText).toContain(
+      `values: { required: true, type: "object", additionalProperties: { type: "array", items: {} }, nullable: true }`
+    );
+  });
+
   it('should type readonly arrays like mutable ones', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.ES2020,

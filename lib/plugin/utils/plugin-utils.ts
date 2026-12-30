@@ -259,6 +259,11 @@ export function createAdditionalPropertiesValueSchema(
   }
   if (isArray(valueType)) {
     const elementType = getTypeArguments(valueType)[0];
+    const items = createAdditionalPropertiesValueSchema(
+      elementType,
+      typeChecker,
+      factory
+    );
     return factory.createObjectLiteralExpression(
       [
         factory.createPropertyAssignment(
@@ -267,11 +272,10 @@ export function createAdditionalPropertiesValueSchema(
         ),
         factory.createPropertyAssignment(
           'items',
-          createAdditionalPropertiesValueSchema(
-            elementType,
-            typeChecker,
-            factory
-          )
+          // Unlike "additionalProperties", "items" cannot be `true` in OpenAPI 3.0
+          items.kind === ts.SyntaxKind.TrueKeyword
+            ? factory.createObjectLiteralExpression()
+            : items
         )
       ],
       false
