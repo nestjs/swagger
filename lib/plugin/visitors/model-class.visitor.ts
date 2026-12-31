@@ -21,6 +21,7 @@ import {
   getMainCommentOfNode,
   getText,
   getTsDocTagsOfNode,
+  hasFlag,
   isEnum
 } from '../utils/ast-utils.js';
 import {
@@ -678,7 +679,7 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     }
 
     // Fallback: emit a lazy `type: () => Identifier` when we can resolve a referenceable type name
-    const type = typeChecker.getTypeAtLocation(node as any);
+    let type = typeChecker.getTypeAtLocation(node as any);
     if (!type) {
       return [];
     }
@@ -702,20 +703,37 @@ export class ModelClassVisitor extends AbstractFileVisitor {
       return [];
     }
 
+    // The union may not be spelled out on the property, as in `Maybe<string>`
+    const nullableAssignments: ts.PropertyAssignment[] = [];
+    if (type.isUnion()) {
+      if (type.types.some((member) => hasFlag(member, ts.TypeFlags.Null))) {
+        nullableAssignments.push(
+          factory.createPropertyAssignment(
+            'nullable',
+            createBooleanLiteral(factory, true)
+          )
+        );
+      }
+      type = typeChecker.getNonNullableType(type);
+    }
+
     // Record<string, V> describes the value type via additionalProperties
     // instead of degrading to an empty object schema.
     const recordValueType = getRecordValueType(type, typeChecker);
     if (recordValueType) {
-      return this.createRecordTypePropertyAssignment(
-        factory,
-        recordValueType,
-        typeChecker
-      );
+      return [
+        ...this.createRecordTypePropertyAssignment(
+          factory,
+          recordValueType,
+          typeChecker
+        ),
+        ...nullableAssignments
+      ];
     }
 
     const typeReferenceDescriptor = getTypeReferenceAsString(type, typeChecker);
     if (!typeReferenceDescriptor.typeName) {
-      return [];
+      return nullableAssignments;
     }
 
     const identifier = typeReferenceToIdentifier(
@@ -737,7 +755,10 @@ export class ModelClassVisitor extends AbstractFileVisitor {
       undefined,
       identifier
     );
-    return [factory.createPropertyAssignment(key, initializer)];
+    return [
+      factory.createPropertyAssignment(key, initializer),
+      ...nullableAssignments
+    ];
   }
 
   /**

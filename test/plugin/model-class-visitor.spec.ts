@@ -671,6 +671,67 @@ describe('API model properties', () => {
     expect(result.outputText).not.toContain(`type: () => Object`);
   });
 
+  it('should mark types as nullable when the union is not spelled out', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'nullable-alias.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+    const dtoText = `
+      type Maybe<T> = T | null;
+      type Nickname = string | null;
+      type None = null | undefined;
+
+      enum Status {
+        ENABLED,
+        DISABLED
+      }
+
+      class Item {}
+
+      export class NullableAliasDto {
+        name: Maybe<string>;
+        nickname: Nickname;
+        active: Maybe<boolean>;
+        item?: Maybe<Item>;
+        other: Item | None;
+        items: Maybe<Item[]>;
+        status: Maybe<Status>;
+        labels: Maybe<Record<string, string>>;
+        color: Maybe<'red' | 'green'>;
+        id: string | number | null;
+        optional: Partial<Item> | undefined;
+      }
+    `;
+
+    const result = ts.transpileModule(dtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({}, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `return { name: { required: true, type: () => String, nullable: true }, ` +
+        `nickname: { required: true, type: () => String, nullable: true }, ` +
+        `active: { required: true, type: () => Boolean, nullable: true }, ` +
+        `item: { required: false, type: () => Item, nullable: true }, ` +
+        `other: { required: true, type: () => Item, nullable: true }, ` +
+        `items: { required: true, type: () => [Item], nullable: true }, ` +
+        `status: { required: true, nullable: true, enum: Status }, ` +
+        `labels: { required: true, type: "object", additionalProperties: { type: "string" }, nullable: true }, ` +
+        `color: { required: true, nullable: true, enum: ["red", "green"] }, ` +
+        `id: { required: true, type: () => Object, nullable: true }, ` +
+        `optional: { required: true, type: () => Object } };`
+    );
+  });
+
   it('should emit additionalProperties for Record/index-signature types', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.ES2020,
