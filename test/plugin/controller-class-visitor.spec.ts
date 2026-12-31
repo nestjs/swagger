@@ -17,6 +17,10 @@ import {
   appControllerWithTabsTextTranspiled
 } from './fixtures/app.controller-tabs';
 import {
+  appControllerOptionalHeaderText,
+  appControllerOptionalHeaderTextTranspiled
+} from './fixtures/app.controller-optional-header';
+import {
   appControllerOptionalQueryText,
   appControllerOptionalQueryTextTranspiled
 } from './fixtures/app.controller-optional-query';
@@ -146,6 +150,27 @@ describe('Controller methods', () => {
       }
     });
     expect(result.outputText).toEqual(appControllerOptionalQueryTextTranspiled);
+  });
+
+  it('should mark optional @Headers parameters as required: false', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2021,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true
+    };
+    const filename = 'app.controller.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const result = ts.transpileModule(appControllerOptionalHeaderText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+    expect(result.outputText).toEqual(appControllerOptionalHeaderTextTranspiled);
   });
 
   it('should infer @ApiQuery/@ApiParam descriptions from JSDoc @param tags (issue #2784)', () => {

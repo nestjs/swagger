@@ -251,6 +251,16 @@ export default async () => {
                   { in: 'query', name: 'name', required: false },
                   { in: 'path', name: 'kind', description: 'The kind of cat' }
                 ]
+              },
+              getWithOptionalHeader: {
+                parameters: [
+                  {
+                    in: 'header',
+                    name: 'x-page',
+                    required: false,
+                    schema: { type: 'number' }
+                  }
+                ]
               }
             }
           }

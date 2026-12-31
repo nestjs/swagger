@@ -490,6 +490,70 @@ describe('exploreApiParametersMetadata', () => {
     });
   });
 
+  describe('headers inferred by the CLI plugin', () => {
+    it('should apply the header options of the readonly metadata', () => {
+      class ItemsController {
+        list(
+          @Headers('x-page') page?: number,
+          @Headers('x-tenant') tenant?: string,
+          @Headers('x-region') region?: string
+        ) {
+          return [page, tenant, region];
+        }
+
+        static _OPENAPI_METADATA_FACTORY() {
+          return {
+            list: {
+              parameters: [
+                {
+                  in: 'header',
+                  name: 'x-page',
+                  required: false,
+                  schema: { type: 'number' }
+                },
+                { in: 'header', name: 'x-tenant', required: false }
+              ]
+            }
+          };
+        }
+      }
+      // The handler documents this header itself, in another letter case
+      ApiHeader({ name: 'X-Tenant', description: 'Tenant', required: true })(
+        ItemsController.prototype,
+        'list',
+        Object.getOwnPropertyDescriptor(ItemsController.prototype, 'list')!
+      );
+
+      const instance = new ItemsController();
+      const parameters = explore(instance, instance.list)!.parameters;
+
+      expect(parameters).toHaveLength(3);
+      expect(parameters).toEqual(
+        expect.arrayContaining([
+          {
+            name: 'x-page',
+            in: 'header',
+            required: false,
+            schema: { type: 'number' }
+          },
+          {
+            name: 'X-Tenant',
+            in: 'header',
+            description: 'Tenant',
+            required: true,
+            schema: { type: 'string' }
+          },
+          {
+            name: 'x-region',
+            in: 'header',
+            required: true,
+            schema: { type: 'string' }
+          }
+        ])
+      );
+    });
+  });
+
   describe('schema keys left undefined', () => {
     it('should let the parameter value through when the schema key is undefined', () => {
       class ItemsController {

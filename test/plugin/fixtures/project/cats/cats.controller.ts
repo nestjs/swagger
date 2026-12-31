@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Query
+} from '@nestjs/common';
 import { ApiOperation } from '../../../../lib';
 import { CatsService } from './cats.service';
 import { Cat } from './classes/cat.class';
@@ -56,4 +64,7 @@ export class CatsController {
     @Param('kind') kind: string,
     @Query('name') name?: string
   ) {}
+
+  @Get('with-optional-header')
+  getWithOptionalHeader(@Headers('x-page') page?: number) {}
 }

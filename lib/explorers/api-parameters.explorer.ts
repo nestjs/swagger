@@ -8,7 +8,7 @@ import some from 'es-toolkit/compat/some';
 import unionWith from 'es-toolkit/compat/unionWith';
 import uniq from 'es-toolkit/compat/uniq';
 import { DECORATORS } from '../constants.js';
-import { ApiParam, ApiQuery } from '../decorators/index.js';
+import { ApiHeader, ApiParam, ApiQuery } from '../decorators/index.js';
 import { GlobalParameters } from '../interfaces/global-metadata.interface.js';
 import { SchemaObject } from '../interfaces/open-api-spec.interface.js';
 import { METADATA_FACTORY_NAME } from '../plugin/plugin-constants.js';
@@ -126,9 +126,10 @@ function hasSameParameterIdentity(
 }
 
 /**
- * Applies the `@ApiQuery()` and `@ApiParam()` options the CLI plugin infers
- * (an optional query, a `@param` description), which the readonly metadata of
- * `SwaggerModule.loadPluginMetadata()` lists as `parameters`.
+ * Applies the `@ApiQuery()`, `@ApiParam()` and `@ApiHeader()` options the CLI
+ * plugin infers (an optional query, a `@param` description), which the
+ * readonly metadata of `SwaggerModule.loadPluginMetadata()` lists as
+ * `parameters`.
  */
 function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
   do {
@@ -168,7 +169,11 @@ function applyMetadataFactory(prototype: Type<unknown>, instance: object) {
         )
         .forEach(({ in: location, ...options }) => {
           const decorator =
-            location === 'path' ? ApiParam(options) : ApiQuery(options);
+            location === 'path'
+              ? ApiParam(options)
+              : location === 'header'
+                ? ApiHeader(options)
+                : ApiQuery(options);
           decorator(prototype, key, descriptor);
         });
       // Class-level params go last, as class decorators apply last
