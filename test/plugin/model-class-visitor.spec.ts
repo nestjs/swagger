@@ -1868,6 +1868,7 @@ export class NarrowedDto extends BaseDto {
     const enumMemberUnionDtoText = `
       export enum Status { Active = 'active', Paused = 'paused', Deleted = 'deleted' }
       export enum Level { Low, Medium, High }
+      export enum Mode { Active = 'active' }
       export class EnumMemberUnionDto {
         status: Status.Active | Status.Paused;
         nullableStatus: Status.Active | Status.Paused | null;
@@ -1875,6 +1876,8 @@ export class NarrowedDto extends BaseDto {
         statuses: (Status.Active | Status.Paused)[];
         nullableStatuses: (Status.Active | Status.Paused)[] | null;
         level: Level.Low | Level.High;
+        anyLevel: Level.Low | Level.Medium | Level.High;
+        sameValue: Status.Active | Mode.Active;
         anyStatus: Status | null;
       }
     `;
@@ -1911,6 +1914,12 @@ export class NarrowedDto extends BaseDto {
     );
     expect(result.outputText).toContain(
       `level: { required: true, enum: [0, 2] }`
+    );
+    expect(result.outputText).toContain(
+      `anyLevel: { required: true, enum: [0, 1, 2] }`
+    );
+    expect(result.outputText).toContain(
+      `sameValue: { required: true, enum: ["active"] }`
     );
     expect(result.outputText).toContain(
       `anyStatus: { required: true, nullable: true, enum: require("./enum-member-union.dto").Status }`
