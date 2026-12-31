@@ -14,6 +14,7 @@ export class AppController {
     @Headers('x-tenant') tenant: string,
     @Headers('x-region') region: string,
     @Headers('x-tags') tags?: string[],
+    @Headers('x-size') size?: bigint,
   ): Promise<void> {}
 
   @ApiHeader({ name: 'X-Request-Id', description: 'explicit', required: true })
@@ -37,7 +38,7 @@ let AppController = class AppController {
     /**
      * @param tenant The tenant
      */
-    async findWithOptional(requestId, limit = 10, debug, tenant, region, tags) { }
+    async findWithOptional(requestId, limit = 10, debug, tenant, region, tags, size) { }
     async findPreservingExplicit(requestId, trace) { }
     async findWithAllHeaders(headers) { }
 };
@@ -47,6 +48,7 @@ __decorate([
     openapi.ApiHeader({ name: "x-limit", required: false, schema: { type: "number" } }),
     openapi.ApiHeader({ name: "x-debug", required: false, schema: { type: "boolean" } }),
     openapi.ApiHeader({ name: "x-tenant", required: true, description: "The tenant" }),
+    openapi.ApiHeader({ name: "x-size", required: false, schema: { type: "integer" } }),
     (0, common_1.Get)(),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Headers)('x-request-id')),
@@ -54,7 +56,8 @@ __decorate([
     __param(2, (0, common_1.Headers)('x-debug')),
     __param(3, (0, common_1.Headers)('x-tenant')),
     __param(4, (0, common_1.Headers)('x-region')),
-    __param(5, (0, common_1.Headers)('x-tags'))
+    __param(5, (0, common_1.Headers)('x-tags')),
+    __param(6, (0, common_1.Headers)('x-size'))
 ], AppController.prototype, "findWithOptional", null);
 __decorate([
     openapi.ApiHeader({ name: "x-trace", required: false }),

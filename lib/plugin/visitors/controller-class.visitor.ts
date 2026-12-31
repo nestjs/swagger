@@ -871,7 +871,7 @@ export class ControllerClassVisitor extends AbstractFileVisitor {
   private getHeaderType(
     parameter: ts.ParameterDeclaration,
     typeChecker: ts.TypeChecker
-  ): 'string' | 'number' | 'boolean' | undefined {
+  ): 'string' | 'number' | 'integer' | 'boolean' | undefined {
     const type = typeChecker.getNonNullableType(
       typeChecker.getTypeAtLocation(parameter)
     );
@@ -880,6 +880,9 @@ export class ControllerClassVisitor extends AbstractFileVisitor {
       members.every((member) => (member.flags & flags) !== 0);
     if (isEvery(ts.TypeFlags.NumberLike)) {
       return 'number';
+    }
+    if (isEvery(ts.TypeFlags.BigIntLike)) {
+      return 'integer';
     }
     if (isEvery(ts.TypeFlags.BooleanLike)) {
       return 'boolean';
