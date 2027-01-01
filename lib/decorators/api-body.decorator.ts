@@ -33,7 +33,6 @@ interface ApiBodySchemaHost extends RequestBodyOptions {
 export type ApiBodyOptions = ApiBodyMetadata | ApiBodySchemaHost;
 
 const defaultBodyMetadata: ApiBodyMetadata = {
-  type: String,
   required: true
 };
 
@@ -57,5 +56,12 @@ export function ApiBody(options: ApiBodyOptions): MethodDecorator {
   } else if (isEnumDefined(options)) {
     addEnumSchema(param, options);
   }
-  return createParamDecorator(param, defaultBodyMetadata);
+  // Without a schema of its own, the body keeps the type of the `@Body()`
+  // parameter, see `exploreApiParametersMetadata()`
+  return createParamDecorator(
+    param,
+    param.schema
+      ? { ...defaultBodyMetadata, type: String }
+      : defaultBodyMetadata
+  );
 }

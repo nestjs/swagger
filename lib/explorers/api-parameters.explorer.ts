@@ -105,6 +105,7 @@ export const exploreApiParametersMetadata = (
         return hasSameParameterIdentity(arrVal, othVal);
       }
     );
+    properties = map(properties, applyDefaultBodyType);
   }
 
   const paramsWithDefinitions = schemaObjectFactory.createFromModel(
@@ -247,7 +248,9 @@ function removeBodyMetadataIfExplicitExists(
   explicitParams: any[]
 ) {
   const isBodyReflected = some(properties, (p) => p.in === 'body');
-  const isBodyDefinedExplicitly = some(explicitParams, (p) => p.in === 'body');
+  // "@ApiBody({ description })" describes the reflected body, not another one
+  const isBodyDefinedExplicitly = !!find(explicitParams, (p) => p.in === 'body')
+    ?.type;
   const hasReflectedBodyStandardSchema = some(
     properties,
     (p) => p.in === 'body' && !!p.standardSchema
@@ -264,4 +267,16 @@ function removeBodyMetadataIfExplicitExists(
     ) as ParamWithTypeMetadata[];
   }
   return properties;
+}
+
+/**
+ * "@ApiBody()" without a type documents a string, unless the type of the
+ * `@Body()` parameter is known.
+ */
+function applyDefaultBodyType(
+  param: ParamWithTypeMetadata
+): ParamWithTypeMetadata {
+  return param.in === 'body' && !param.type
+    ? { ...param, type: String }
+    : param;
 }
