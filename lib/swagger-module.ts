@@ -425,7 +425,16 @@ export class SwaggerModule {
       }
     }
 
-    const getSwaggerHtml = () => {
+    const getSwaggerHtml = (pathname: string) => {
+      // A route parameter has no literal segment to fetch the assets through
+      // ("./:tenant/"), so they are fetched through the requested one.
+      if (isRoutePattern(urlLastSubdirectory)) {
+        const requestedSubdirectory = pathname
+          .split('/')
+          .pop()
+          .replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+        return buildSwaggerHTML(`./${requestedSubdirectory}/`, swaggerOptions);
+      }
       if (!swaggerUiHtml) {
         swaggerUiHtml = buildSwaggerHTML(baseUrlForSwaggerUI, swaggerOptions);
       }
@@ -447,7 +456,7 @@ export class SwaggerModule {
         pathname.endsWith('/') || pathname.endsWith('/index.html');
       const swaggerUiHtml = isFolderUrl
         ? getTrailingSlashSwaggerHtml()
-        : getSwaggerHtml();
+        : getSwaggerHtml(pathname);
       res.send(swaggerUiHtml);
     }
 

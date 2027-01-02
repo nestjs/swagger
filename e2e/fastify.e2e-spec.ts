@@ -825,6 +825,58 @@ describe('Fastify Swagger', () => {
       expect(otherResponse.status).toEqual(404);
     });
 
+    it('should fetch the assets of a swagger prefix ending in a path param through the requested value', async () => {
+      const app = await NestFactory.create<NestFastifyApplication>(
+        ApplicationModule,
+        new FastifyAdapter(),
+        { logger: false }
+      );
+
+      const swaggerDocument = SwaggerModule.createDocument(
+        app,
+        builder.build()
+      );
+
+      SwaggerModule.setup('/docs/:tenantId', app, swaggerDocument, {
+        patchDocumentOnRequest<ExpressRequest, ExpressResponse>(
+          req,
+          res,
+          document
+        ) {
+          return {
+            ...document,
+            info: {
+              description: `${req.params.tenantId}'s API documentation`
+            }
+          };
+        }
+      });
+
+      await app.init();
+      await app.getHttpAdapter().getInstance().ready();
+
+      const htmlResponse: Response = await request(app.getHttpServer()).get(
+        '/docs/tenant-1'
+      );
+      const [, initScriptUrl] = htmlResponse.text.match(
+        /src="([^"]*swagger-ui-init\.js)"/
+      );
+      const initScriptResponse: Response = await request(
+        app.getHttpServer()
+      ).get(new URL(initScriptUrl, 'http://localhost/docs/tenant-1').pathname);
+      const quoteResponse: Response = await request(app.getHttpServer()).get(
+        "/docs/tenant'1"
+      );
+
+      await app.close();
+      expect(htmlResponse.text).not.toContain(':tenantId');
+      expect(initScriptUrl).toEqual('./tenant-1/swagger-ui-init.js');
+      expect(initScriptResponse.text).toContain("tenant-1's API documentation");
+      expect(quoteResponse.text).toContain(
+        'src="./tenant&#39;1/swagger-ui-init.js"'
+      );
+    });
+
     afterEach(async () => {
       await app.close();
     });

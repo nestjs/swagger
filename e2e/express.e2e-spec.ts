@@ -878,6 +878,61 @@ describe('Express Swagger', () => {
       expect(otherResponse.status).toEqual(404);
     });
 
+    it('should fetch the assets of a swagger prefix ending in a path param through the requested value', async () => {
+      const app = await NestFactory.create<NestExpressApplication>(
+        ApplicationModule,
+        new ExpressAdapter(),
+        { logger: false }
+      );
+
+      const swaggerDocument = SwaggerModule.createDocument(
+        app,
+        builder.build()
+      );
+
+      SwaggerModule.setup('/docs/:customer', app, swaggerDocument, {
+        patchDocumentOnRequest<ExpressRequest, ExpressResponse>(
+          req,
+          res,
+          document
+        ) {
+          return {
+            ...document,
+            info: {
+              description: `${req.params.customer}'s API documentation`
+            }
+          };
+        }
+      });
+
+      await app.init();
+
+      const htmlResponse: Response = await request(app.getHttpServer()).get(
+        '/docs/customer-1'
+      );
+      const [, initScriptUrl] = htmlResponse.text.match(
+        /src="([^"]*swagger-ui-init\.js)"/
+      );
+      const initScriptResponse: Response = await request(
+        app.getHttpServer()
+      ).get(
+        new URL(initScriptUrl, 'http://localhost/docs/customer-1').pathname
+      );
+      const quoteResponse: Response = await request(app.getHttpServer()).get(
+        "/docs/customer'1"
+      );
+
+      await app.close();
+      expect(htmlResponse.text).not.toContain(':customer');
+      expect(initScriptUrl).toEqual('./customer-1/swagger-ui-init.js');
+      expect(initScriptResponse.text).toContain(
+        "customer-1's API documentation"
+      );
+      expect(quoteResponse.text).toContain(
+        'src="./customer&#39;1/swagger-ui-init.js"'
+      );
+    });
+
     afterEach(async () => {
       await app.close();
     });
