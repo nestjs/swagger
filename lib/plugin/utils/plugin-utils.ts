@@ -458,6 +458,7 @@ export function replaceImportPath(
     ', { with: { "resolution-mode": "import" } }',
     ''
   );
+  typeReference = decodeUnicodeEscapes(typeReference);
 
   let importPath = /\(\"([^)]).+(\")/.exec(typeReference)[0];
   if (!importPath) {
@@ -835,6 +836,17 @@ export function convertPath(windowsPath: string) {
     .replace(/^\\\\\?\\/, '')
     .replace(/\\/g, '/')
     .replace(/\/\/+/g, '/');
+}
+
+/**
+ * TypeScript escapes the non-ASCII characters of a file path when it prints a
+ * type reference, e.g. `import("C:/Users/Jos\u00E9/app/src/cat.dto").Cat`.
+ * They must be decoded before the path is compared with other file paths.
+ */
+export function decodeUnicodeEscapes(typeReference: string) {
+  return typeReference.replace(/\\u([0-9A-F]{4})/g, (_, codeUnit: string) =>
+    String.fromCharCode(parseInt(codeUnit, 16))
+  );
 }
 
 /**
