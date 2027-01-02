@@ -32,6 +32,39 @@ import {
 } from '../../lib/decorators';
 
 describe('ApiResponse', () => {
+  it('should normalize array responses without changing shared options', () => {
+    const options = Object.freeze({
+      status: 200,
+      type: [String] as [Function]
+    });
+
+    @ApiResponse(options)
+    class TestController {}
+
+    expect(
+      Reflect.getMetadata(DECORATORS.API_RESPONSE, TestController)
+    ).toEqual({
+      '200': { description: '', type: String, isArray: true }
+    });
+  });
+
+  it('should not carry isArray over when reusing options for a scalar response', () => {
+    const options = { status: 200, type: [String] as [Function] };
+
+    @ApiResponse(options)
+    class ListController {}
+
+    @ApiResponse({ ...options, type: Number })
+    class CountController {}
+
+    expect(
+      Reflect.getMetadata(DECORATORS.API_RESPONSE, ListController)[200].isArray
+    ).toBe(true);
+    expect(
+      Reflect.getMetadata(DECORATORS.API_RESPONSE, CountController)[200].isArray
+    ).toBe(false);
+  });
+
   describe('when applied on the method level', () => {
     @Controller('tests/:testId')
     class TestAppController {

@@ -68,12 +68,14 @@ export function ApiResponse(
     apiResponseMetadata.isArray
   );
 
-  apiResponseMetadata.type = type;
-  apiResponseMetadata.isArray = isArray;
-  options.description = options.description ? options.description : '';
-
   const statusKey = options.status || 'default';
-  const incomingEntry = omit(options, 'status');
+  const incomingEntry = {
+    ...omit(options, 'status'),
+    type,
+    isArray,
+    description: options.description || ''
+  };
+
   return (
     target: object,
     key?: string | symbol,
