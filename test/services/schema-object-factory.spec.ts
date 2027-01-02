@@ -4436,4 +4436,76 @@ describe('SchemaObjectFactory', () => {
       });
     });
   });
+
+  describe('when an object literal property refers to its own class', () => {
+    // Metadata the CLI plugin generates for
+    // `links: { parent?: TreeNode; children: TreeNode[] }`
+    class TreeNode {
+      @ApiProperty({
+        type: () => ({
+          parent: { required: false, type: () => TreeNode },
+          children: { required: true, type: () => [TreeNode] }
+        })
+      })
+      links: Record<string, any>;
+    }
+
+    it('should reference the schema without recursing indefinitely', () => {
+      const schemas: Record<string, SchemaObject> = {};
+
+      schemaObjectFactory.exploreModelSchema(TreeNode, schemas);
+
+      expect(schemas.TreeNode.properties.links).toEqual({
+        type: 'object',
+        properties: {
+          parent: { $ref: '#/components/schemas/TreeNode' },
+          children: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/TreeNode' }
+          }
+        },
+        required: ['children']
+      });
+    });
+
+    it('should break cycles between two classes referencing each other', () => {
+      // Metadata the CLI plugin generates for
+      // `meta: { peer: NodeB }` and `meta: { owner?: NodeA }`
+      class NodeA {
+        @ApiProperty({
+          type: () => ({
+            peer: { required: true, type: () => NodeB }
+          })
+        })
+        meta: Record<string, any>;
+      }
+
+      class NodeB {
+        @ApiProperty({
+          type: () => ({
+            owner: { required: false, type: () => NodeA }
+          })
+        })
+        meta: Record<string, any>;
+      }
+
+      const schemas: Record<string, SchemaObject> = {};
+
+      schemaObjectFactory.exploreModelSchema(NodeA, schemas);
+
+      expect(schemas.NodeA.properties.meta).toEqual({
+        type: 'object',
+        properties: {
+          peer: { $ref: '#/components/schemas/NodeB' }
+        },
+        required: ['peer']
+      });
+      expect(schemas.NodeB.properties.meta).toEqual({
+        type: 'object',
+        properties: {
+          owner: { $ref: '#/components/schemas/NodeA' }
+        }
+      });
+    });
+  });
 });

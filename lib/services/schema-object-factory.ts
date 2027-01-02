@@ -834,7 +834,8 @@ export class SchemaObjectFactory {
   createFromObjectLiteral(
     key: string,
     literalObj: Record<string, any>,
-    schemas: Record<string, SchemaObject>
+    schemas: Record<string, SchemaObject>,
+    pendingSchemaRefs: string[] = []
   ) {
     const objLiteralKeys = Object.keys(literalObj);
     const properties = {};
@@ -863,7 +864,7 @@ export class SchemaObjectFactory {
         key,
         Object,
         schemas,
-        [],
+        pendingSchemaRefs,
         propertyCompilerMetadata
       );
 
@@ -1018,7 +1019,8 @@ export class SchemaObjectFactory {
       const schemaFromObjectLiteral = this.createFromObjectLiteral(
         key,
         typeRef as Record<string, any>,
-        schemas
+        schemas,
+        pendingSchemaRefs
       );
       // Keep the options of the property itself (e.g. "description" or "nullable")
       const propertyOptions = omit(metadata, [
