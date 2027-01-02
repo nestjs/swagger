@@ -848,6 +848,193 @@ describe('StandardSchemaOpenApiConverter', () => {
     ).toBeUndefined();
   });
 
+  describe.each([
+    ['the built-in conversion', undefined],
+    ['a custom converter', testStandardSchemaConverter]
+  ])('definitions of several schemas with %s', (_, schemaConverter) => {
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+
+    function convertAll(
+      ...conversions: [schema: ZodType, schemaType: 'input' | 'output'][]
+    ) {
+      const converter = new StandardSchemaOpenApiConverter(schemaConverter);
+      const schemas: Record<string, SchemaObject> = {};
+      const converted = conversions.map(
+        ([schema, schemaType]) =>
+          converter.convertInto(schema, schemas, schemaType) as SchemaObject
+      );
+      return { converted, schemas };
+    }
+
+    const Category = z.object({
+      name: z.string(),
+      get children() {
+        return z.array(Category);
+      }
+    });
+    const Folder = z.object({
+      path: z.string(),
+      get folders() {
+        return z.array(Folder);
+      }
+    });
+
+    it('should keep the unnamed definitions of two recursive schemas apart', () => {
+      const { converted, schemas } = convertAll(
+        [z.object({ category: Category }), 'input'],
+        [z.object({ folder: Folder }), 'input'],
+        [z.object({ category: Category }), 'input']
+      );
+
+      expect(converted.map(({ properties }) => properties)).toEqual([
+        { category: ref('__schema0') },
+        { folder: ref('__schema0Input') },
+        { category: ref('__schema0') }
+      ]);
+      expect(schemas).toEqual({
+        __schema0: expect.objectContaining({
+          properties: {
+            name: { type: 'string' },
+            children: { type: 'array', items: ref('__schema0') }
+          }
+        }),
+        __schema0Input: expect.objectContaining({
+          properties: {
+            path: { type: 'string' },
+            folders: { type: 'array', items: ref('__schema0Input') }
+          }
+        })
+      });
+    });
+
+    it('should convert a recursive schema without a name to a definition', () => {
+      const { converted, schemas } = convertAll([Category, 'input']);
+
+      expect(converted).toEqual([ref('__schema0')]);
+      expect(schemas.__schema0.properties?.children).toEqual({
+        type: 'array',
+        items: ref('__schema0')
+      });
+    });
+
+    it('should keep the input and the output of a named schema apart', () => {
+      const User = z
+        .object({ role: z.string().default('user') })
+        .meta({ id: 'User' });
+      const Team = z.object({ users: z.array(User) }).meta({ id: 'Team' });
+
+      const { converted, schemas } = convertAll(
+        [Team, 'input'],
+        [Team, 'output'],
+        [Team, 'input'],
+        [User, 'output']
+      );
+
+      expect(converted).toEqual([
+        ref('Team'),
+        ref('TeamOutput'),
+        ref('Team'),
+        ref('UserOutput')
+      ]);
+      expect(Object.keys(schemas).sort()).toEqual([
+        'Team',
+        'TeamOutput',
+        'User',
+        'UserOutput'
+      ]);
+      expect(schemas.User.required).toBeUndefined();
+      expect(schemas.UserOutput.required).toEqual(['role']);
+      expect(schemas.Team.properties?.users).toEqual({
+        type: 'array',
+        items: ref('User')
+      });
+      expect(schemas.TeamOutput.properties?.users).toEqual({
+        type: 'array',
+        items: ref('UserOutput')
+      });
+    });
+
+    it('should share the definition when the input and the output have the same shape', () => {
+      const User = z.object({ role: z.string() }).meta({ id: 'User' });
+
+      const { converted, schemas } = convertAll(
+        [User, 'input'],
+        [User, 'output']
+      );
+
+      expect(converted).toEqual([ref('User'), ref('User')]);
+      expect(Object.keys(schemas)).toEqual(['User']);
+    });
+
+    it('should reuse a definition that refers to a renamed one', () => {
+      const User = z
+        .object({ role: z.string().default('user') })
+        .meta({ id: 'User' });
+      const Team = z.object({ users: z.array(User) }).meta({ id: 'Team' });
+
+      const { converted, schemas } = convertAll(
+        [User, 'output'],
+        [Team, 'input'],
+        [Team, 'input']
+      );
+
+      expect(converted).toEqual([ref('User'), ref('Team'), ref('Team')]);
+      expect(Object.keys(schemas).sort()).toEqual([
+        'Team',
+        'User',
+        'UserInput'
+      ]);
+    });
+
+    it('should compare with a definition that refers to a missing one', () => {
+      const User = z.object({ role: z.string() }).meta({ id: 'User' });
+      const Team = z.object({ owner: User }).meta({ id: 'Team' });
+      const schemas: Record<string, SchemaObject> = {
+        Team: {
+          type: 'object',
+          properties: { owner: ref('User') },
+          required: ['owner']
+        }
+      };
+
+      const converted = new StandardSchemaOpenApiConverter(
+        schemaConverter
+      ).convertInto(Team, schemas);
+
+      expect(converted).toEqual(ref('Team'));
+      expect(Object.keys(schemas)).toEqual(['Team', 'User']);
+    });
+
+    it('should share the definition of a schema with a generated default value', () => {
+      const Task = z
+        .object({ id: z.string().default(() => crypto.randomUUID()) })
+        .meta({ id: 'Task' });
+
+      const { converted } = convertAll([Task, 'input'], [Task, 'input']);
+
+      expect(converted).toEqual([ref('Task'), ref('Task')]);
+    });
+
+    it('should number the definitions of several schemas with the same name', () => {
+      const named = (shape: ZodType) =>
+        z.object({ value: shape }).meta({ id: 'Item' });
+
+      const { converted } = convertAll(
+        [named(z.string()), 'input'],
+        [named(z.number()), 'input'],
+        [named(z.boolean()), 'input'],
+        [named(z.boolean()), 'input']
+      );
+
+      expect(converted).toEqual([
+        ref('Item'),
+        ref('ItemInput'),
+        ref('ItemInput2'),
+        ref('ItemInput2')
+      ]);
+    });
+  });
+
   it('should return undefined when a standard schema cannot be converted', () => {
     expect(
       converter.convert({
