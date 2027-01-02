@@ -860,6 +860,101 @@ describe('exploreApiParametersMetadata', () => {
     });
   });
 
+  describe('when @ApiBody() is declared without a type', () => {
+    class CreateTagDto {
+      @ApiProperty()
+      name: string;
+    }
+
+    it('should keep the type of the @Body() parameter', () => {
+      class TagsController {
+        @ApiBody({ description: 'The tag to create' })
+        create(@Body() _dto: CreateTagDto) {}
+
+        @ApiBody({ required: false })
+        update(@Body() _dto: CreateTagDto) {}
+
+        @ApiBody({ description: 'The tags to create', isArray: true })
+        createMany(@Body() _dtos: CreateTagDto) {}
+      }
+
+      const instance = new TagsController();
+      const [create] = explore(instance, instance.create)!.parameters;
+      const [update] = explore(instance, instance.update)!.parameters;
+      const [createMany] = explore(instance, instance.createMany)!.parameters;
+
+      expect(create).toEqual({
+        in: 'body',
+        name: 'CreateTagDto',
+        required: true,
+        description: 'The tag to create',
+        schema: { $ref: '#/components/schemas/CreateTagDto' }
+      });
+      expect(update.required).toBe(false);
+      expect(update.schema).toEqual({
+        $ref: '#/components/schemas/CreateTagDto'
+      });
+      expect(createMany.schema).toEqual({
+        type: 'array',
+        items: { $ref: '#/components/schemas/CreateTagDto' }
+      });
+    });
+
+    it('should document a string when the type of the body is not known', () => {
+      class TagsController {
+        @ApiBody({ description: 'Raw content' })
+        withoutParameter() {}
+
+        @ApiBody({ description: 'Raw content' })
+        withUnknownType(@Body() _content: unknown) {}
+      }
+
+      const instance = new TagsController();
+      for (const method of [
+        instance.withoutParameter,
+        instance.withUnknownType
+      ]) {
+        const [body] = explore(instance, method)!.parameters;
+        expect(body.description).toBe('Raw content');
+        expect(body.schema).toEqual({ type: 'string' });
+      }
+    });
+
+    it('should prefer a type, schema or enum of @ApiBody()', () => {
+      class RawTagDto {
+        @ApiProperty()
+        raw: string;
+      }
+      class TagsController {
+        @ApiBody({ type: RawTagDto })
+        byType(@Body() _dto: CreateTagDto) {}
+
+        @ApiBody({ type: String })
+        byString(@Body() _dto: CreateTagDto) {}
+
+        @ApiBody({ schema: { type: 'number' } })
+        bySchema(@Body() _dto: CreateTagDto) {}
+
+        @ApiBody({ enum: ['a', 'b'] })
+        byEnum(@Body() _dto: CreateTagDto) {}
+      }
+
+      const instance = new TagsController();
+      const schemaOf = (method: Function) =>
+        explore(instance, method)!.parameters[0].schema;
+
+      expect(schemaOf(instance.byType)).toEqual({
+        $ref: '#/components/schemas/RawTagDto'
+      });
+      expect(schemaOf(instance.byString)).toEqual({ type: 'string' });
+      expect(schemaOf(instance.bySchema)).toEqual({ type: 'number' });
+      expect(schemaOf(instance.byEnum)).toEqual({
+        type: 'string',
+        enum: ['a', 'b']
+      });
+    });
+  });
+
   describe('when an array type is declared next to "isArray: true"', () => {
     class TagDto {
       @ApiProperty()
