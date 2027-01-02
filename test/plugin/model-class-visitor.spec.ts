@@ -1056,6 +1056,74 @@ export class ContactDto {
     expect(changedResult.outputText).toEqual(changedCatDtoTextTranspiled);
   });
 
+  it.each([true, false])(
+    'should document the properties that another plugin has rebuilt (introspectComments: %s)',
+    (introspectComments) => {
+      // What the GraphQL plugin does when it adds options to `@Field()`
+      const rebuildDecoratedProperties: ts.TransformerFactory<ts.SourceFile> =
+        (ctx) => (sourceFile) => {
+          const visitNode = (node: ts.Node): ts.Node =>
+            ts.isPropertyDeclaration(node) && ts.getDecorators(node)
+              ? ctx.factory.updatePropertyDeclaration(
+                  node,
+                  [...node.modifiers],
+                  node.name,
+                  node.questionToken,
+                  node.type,
+                  node.initializer
+                )
+              : ts.visitEachChild(node, visitNode, ctx);
+          return ts.visitNode(sourceFile, visitNode) as ts.SourceFile;
+        };
+      const options: ts.CompilerOptions = {
+        module: ts.ModuleKind.ES2020,
+        target: ts.ScriptTarget.ES2020,
+        newLine: ts.NewLineKind.LineFeed,
+        noEmitHelpers: true,
+        experimentalDecorators: true,
+        strict: true
+      };
+      const filename = 'cat.entity.ts';
+      const fakeProgram = ts.createProgram([filename], options);
+
+      const { outputText } = ts.transpileModule(
+        `
+import { Field, ObjectType } from '@nestjs/graphql';
+
+@ObjectType()
+export class Cat {
+  /** The name of the cat */
+  @Field()
+  name: string = 'Tom';
+
+  @Field()
+  @Min(1)
+  age?: number;
+
+  breed: string;
+}
+`,
+        {
+          compilerOptions: options,
+          fileName: filename,
+          transformers: {
+            before: [
+              rebuildDecoratedProperties,
+              before({ introspectComments }, fakeProgram)
+            ]
+          }
+        }
+      );
+
+      const description = introspectComments
+        ? 'description: "The name of the cat", '
+        : '';
+      expect(outputText).toContain(
+        `return { name: { required: true, type: () => String, ${description}default: "Tom" }, age: { required: false, type: () => Number, minimum: 1 }, breed: { required: true, type: () => String } };`
+      );
+    }
+  );
+
   it('should support & understand string literals', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.ES2020,

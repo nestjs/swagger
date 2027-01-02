@@ -228,7 +228,9 @@ export class ModelClassVisitor extends AbstractFileVisitor {
     try {
       this.inspectPropertyDeclaration(
         ctx.factory,
-        node,
+        // A plugin that runs first may have rebuilt the property, as the GraphQL
+        // one does for `@Field()`, and a rebuilt node has no parent
+        ts.getOriginalNode(node) as ts.PropertyDeclaration,
         typeChecker,
         options,
         sourceFile.fileName,
