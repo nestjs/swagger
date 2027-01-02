@@ -279,6 +279,97 @@ describe('API model properties', () => {
     );
   });
 
+  it('should read objects and arrays in @example values written over several lines', () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.ES2020,
+      target: ts.ScriptTarget.ES2020,
+      newLine: ts.NewLineKind.LineFeed,
+      noEmitHelpers: true,
+      experimentalDecorators: true,
+      strict: true
+    };
+    const filename = 'multi-line-example.dto.ts';
+    const fakeProgram = ts.createProgram([filename], options);
+
+    const dtoText = `
+      export class MultiLineExampleDto {
+        /**
+         * @example
+         * {
+         *   "street": "1 Main St",
+         *   "city": "Lahore"
+         * }
+         * @memberof MultiLineExampleDto
+         */
+        address: Record<string, string>;
+
+        /**
+         * @example [
+         *   'a',
+         *   'b'
+         * ]
+         * Some note about it
+         */
+        tags: string[];
+
+        /**
+         * @example [1, 2]
+         * @example [
+         *   3
+         * ]
+         */
+        scores: number[];
+
+        /**
+         * @example 5
+         * Some note about it
+         */
+        count: number;
+
+        /**
+         * @example {
+         *   not json
+         * }
+         */
+        invalid: Record<string, string>;
+
+        /**
+         * @example [
+         *   "a"
+         * ]
+         */
+        text: string;
+      }
+    `;
+
+    const result = ts.transpileModule(dtoText, {
+      compilerOptions: options,
+      fileName: filename,
+      transformers: {
+        before: [before({ introspectComments: true }, fakeProgram)]
+      }
+    });
+
+    expect(result.outputText).toContain(
+      `address: { required: true, type: "object", additionalProperties: { type: "string" }, example: { "street": "1 Main St", "city": "Lahore" } }`
+    );
+    expect(result.outputText).toContain(
+      `tags: { required: true, type: () => [String], example: ["a", "b"] }`
+    );
+    expect(result.outputText).toContain(
+      `scores: { required: true, type: () => [Number], examples: [[1, 2], [3]] }`
+    );
+    expect(result.outputText).toContain(
+      `count: { required: true, type: () => Number, example: 5 }`
+    );
+    expect(result.outputText).toContain(
+      `invalid: { required: true, type: "object", additionalProperties: { type: "string" }, example: "{" }`
+    );
+    expect(result.outputText).toContain(
+      `text: { required: true, type: () => String, example: "[" }`
+    );
+  });
+
   it('should keep apostrophes in double-quoted @example values', () => {
     const options: ts.CompilerOptions = {
       module: ts.ModuleKind.ES2020,

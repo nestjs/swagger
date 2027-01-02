@@ -207,18 +207,29 @@ export function getJSDocParamDescriptionsOfNode(
   return descriptions;
 }
 
+function parseJsonDocValue(text: string) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    try {
+      return JSON.parse(text.replace(/'/g, '"'));
+    } catch {
+      return undefined;
+    }
+  }
+}
+
 export function parseCommentDocValue(docValue: string, type: ts.Type) {
-  const rawValue = docValue.trim();
+  const lines = docValue.trim().split('\n');
+  const rawValue = lines[0].trim();
   let value = rawValue.replace(/'/g, '"');
 
   if (!type || !isString(type)) {
-    try {
-      value = JSON.parse(rawValue);
-    } catch {
-      try {
-        value = JSON.parse(value);
-      } catch {
-        // Do nothing
+    // An object or array may span several lines, so add lines until it is complete.
+    for (let end = 1; end <= lines.length; end++) {
+      const json = parseJsonDocValue(lines.slice(0, end).join('\n'));
+      if (json !== undefined) {
+        return json;
       }
     }
   } else if (/^"[^"]*"$/.test(rawValue)) {
@@ -269,8 +280,10 @@ export function getTsDocTagsOfNode(node: Node, typeChecker: TypeChecker) {
       );
       if (hasProperties) {
         blocks.forEach((block) => {
-          const docValue = renderDocNode(block.content).trim().split('\n')[0];
-          const value = parseCommentDocValue(docValue, type);
+          const value = parseCommentDocValue(
+            renderDocNode(block.content),
+            type
+          );
 
           if (value !== null) {
             if (repeatable) {
